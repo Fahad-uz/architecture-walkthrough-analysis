@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { getJob, uploadPlan } from "../api";
 import type { JobRecord } from "../types";
 import ImagePreparation from "../components/ImagePreparation";
-import { originalPreparation } from "../imagePreparation";
+import { originalPreparation, preparationBlockReason, preparedScaleReference, type ImagePreparationState } from "../imagePreparation";
 
 export default function UploadPage() {
   const [file, setFile] = useState<File | null>(null);
@@ -50,7 +50,9 @@ export default function UploadPage() {
   const submit = async () => {
     if (!file || submitRef.current) return;
     setError("");
-    const parsedScale = manualScale.trim() ? Number(manualScale) : null;
+    const blocked = preparationBlockReason(preparation);
+    if (blocked) { setError(blocked); return; }
+    const parsedScale = !preparation.perspective && manualScale.trim() ? Number(manualScale) : null;
     if (parsedScale !== null && (!Number.isFinite(parsedScale) || parsedScale <= 0)) {
       setError("Manual scale must be a positive number of metres per pixel.");
       return;
@@ -58,7 +60,7 @@ export default function UploadPage() {
     try {
       submitRef.current = true;
       setSubmitting(true);
-      const record = await uploadPlan(file, useGemini, manualScale, preparation.crop, preparation.rotationQuarterTurns, preparation.straightenDegrees);
+      const record = await uploadPlan(file, useGemini, manualScale, preparation.crop, preparation.rotationQuarterTurns, preparation.straightenDegrees, preparation.perspective, preparedScaleReference(preparation));
       if (!mountedRef.current) return;
       setJob(record);
       startPolling(record.job_id);
@@ -71,12 +73,17 @@ export default function UploadPage() {
   };
 
   const busy = submitting || (job !== null && ["created", "processing", "generating"].includes(job.status));
+  const blocked = preparationBlockReason(preparation);
+  const changePreparation = (next: ImagePreparationState) => {
+    if (next.perspective) setManualScale("");
+    setPreparation(next);
+  };
 
   return (
     <div className="upload-card">
       <h1>Upload a floor plan</h1>
       <p style={{ margin: 0, fontSize: 14, color: "#555" }}>
-        PNG/JPEG/WebP of a CAD-style plan. Analysis detects walls, openings and rooms from the
+        PNG/JPEG/WebP of a floor plan, including a photo with known rectangle proportions and a known distance. Analysis detects walls, openings and rooms from the
         image; you review and fix everything in the editor before generating the 3D model.
       </p>
       <label>
@@ -85,12 +92,12 @@ export default function UploadPage() {
           setFile(e.target.files?.[0] ?? null); setPreparation(originalPreparation()); setManualScale(""); setJob(null); setError(""); setFileVersion((v) => v + 1);
         }} />
       </label>
-      {file && <ImagePreparation key={fileVersion} file={file} preparation={preparation} onChange={setPreparation} disabled={busy} />}
+      {file && <ImagePreparation key={fileVersion} file={file} preparation={preparation} onChange={changePreparation} disabled={busy} />}
       <label className="row" style={{ display: "flex" }}>
-        <input type="checkbox" checked={useGemini} onChange={(e) => setUseGemini(e.target.checked)} />
+        <input type="checkbox" checked={useGemini} disabled={busy} onChange={(e) => setUseGemini(e.target.checked)} />
         Use Gemini for room labels / dimension text / sanity check (never geometry)
       </label>
-      <label>
+      {!preparation.perspective && <label>
         Manual scale — metres per pixel (optional; you can also set scale in the editor)
         <input
           type="number"
@@ -98,13 +105,15 @@ export default function UploadPage() {
           step="any"
           inputMode="decimal"
           value={manualScale}
+          disabled={busy}
           onChange={(e) => setManualScale(e.target.value)}
           placeholder="e.g. 0.01"
         />
-      </label>
-      <p style={{ margin: 0, fontSize: 12, color: "#667078" }}>Scale applies to this image. Choosing another image clears it.</p>
+      </label>}
+      {!preparation.perspective && <p style={{ margin: 0, fontSize: 12, color: "#667078" }}>Scale applies to this image. Choosing another image or applying perspective correction clears it.</p>}
+      {blocked && <p style={{ margin: 0, fontSize: 13, color: "#80500f" }} role="status">{blocked}</p>}
       <div className="row">
-        <button type="button" className="primary" onClick={() => void submit()} disabled={!file || busy}>
+        <button type="button" className="primary" onClick={() => void submit()} disabled={!file || busy || Boolean(blocked)}>
           {busy ? "Analyzing…" : "Analyze plan"}
         </button>
         {job && ["needs_review", "model_generated", "blocked"].includes(job.status) && (
