@@ -681,3 +681,39 @@ outputs/checkpoints/2026-11-18-pause/ (ignored; local recovery only, no secrets)
 This includes unfinished-files.tar.gz, tracked-changes.patch, inventory.json,
 candidate-frontend-dist.tar.gz and published-ui-build.log. Only explicit source
 files and frontend builds were archived, no environment files or credentials.
+
+## Perspective upload and walkthrough verified, 11 December 2026
+
+This is the resume point for the perspective feature. The API, upload interface,
+and this checkpoint are separate commits after the previously published
+calibration commit. The local run used an isolated job directory and the saved
+skewed-photo fixture, with AI disabled.
+
+- API and pipeline checks passed (148 targeted). Preview returned a PNG with no
+  project or temporary upload left behind. Corrected uploads rejected stale
+  manual scale, including blank multipart values. The original image matched the
+  exact bytes sent by the browser.
+- Full Python suite passed (1,101 tests, 9 optional skips, 2 existing dependency
+  warnings). Ruff passed. Mypy passed across 88 source files. Frontend tests
+  (100), TypeScript, and the production build passed.
+- In Chromium, four ordered corners and the known ratio produced a 1072 × 1264
+  corrected image. The padded analysis crop was 945 × 1195, pixel-identical to
+  that region of the preview. The plan's labelled 31 ft reference measured
+  9.4488 m at 75.141815 px/m. All 24 detected walls rendered over the cropped
+  image, with 99.16% of sampled centerline pixels within 8 px of source ink.
+  This checks raster and coordinate alignment. The automatic reconstruction
+  still required review, including extra room regions around the stairs.
+- The browser saved the test project and generated a 513,228-byte Blender GLB
+  with real-time lighting. The first-person walkthrough rendered and its
+  collision controls became available. No quality-gate override, browser
+  exception or HTTP error occurred on the successful run. Final light baking
+  and accuracy on actual camera photos were outside this fixture.
+- Evidence is under `outputs/perspective-browser-2026-12-11.ERkfGr/` (ignored).
+  It includes verification and alignment records, editor and walkthrough
+  screenshots, and disposable jobs. The Playwright browser and its FFmpeg
+  helper were downloaded into that test directory. No plan, model, texture,
+  dataset or application dependency was downloaded. The existing runtime and
+  original user project were left intact.
+
+Next, compare structural detection on the existing development plans. Keep
+the reserved plans out of diagnosis and tuning.

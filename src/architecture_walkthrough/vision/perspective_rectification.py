@@ -1,4 +1,4 @@
-"""Manual rectangle rectification primitives, not yet exposed by the pipeline.
+"""Manual rectangle rectification shared by upload preview and analysis.
 
 Corners use continuous image-edge coordinates in the frame after quarter turns
 and fine straightening, before any crop. The aspect ratio must describe a known

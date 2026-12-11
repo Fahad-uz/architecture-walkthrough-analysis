@@ -130,7 +130,7 @@ Start locally with `.venv/bin/uvicorn architecture_walkthrough.ui:create_app
 
 Open `http://127.0.0.1:8001`. The workflow is:
 
-1. Upload a PNG or JPEG floor plan and optionally provide a manual scale.
+1. Upload a PNG, JPEG or WebP floor plan. For a skewed photo, [correct perspective and set a fresh distance reference](docs/perspective-rectification.md) before analysis. For a flat plan, you can optionally provide a manual scale.
 2. Inspect the source-aligned reconstruction overlay and quality findings.
 3. Correct walls, openings, rooms, or scale in the editor.
 4. Generate the 3D model using `none`, `draft`, or `final` bake quality.
@@ -139,6 +139,7 @@ Open `http://127.0.0.1:8001`. The workflow is:
 Useful endpoints include:
 
 - `POST /jobs` — stream and validate a new plan upload.
+- `POST /prepare-perspective` — preview a corrected photo as a PNG without creating a project.
 - `GET /jobs/{job_id}` — poll analysis or generation status.
 - `GET /jobs/{job_id}/edit-data` — load the current editable model.
 - `POST /jobs/{job_id}/corrections` — validate and atomically save an edit.

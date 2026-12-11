@@ -1,16 +1,16 @@
-# Perspective rectification foundation
+# Correct perspective on a floor-plan photo
 
-The validated rectification core is implemented in
-`vision/perspective_rectification.py`. It is not yet exposed by upload, CLI or
-pipeline controls. Existing image preparation and legacy perspective helpers
-remain unchanged. A complete upload/calibration workflow is still required.
+In the upload page, set orientation first. Choose **Correct photo
+perspective** and mark a rectangle's top-left, top-right, bottom-right and
+bottom-left corners in that order. Enter the rectangle's known width divided
+by height and apply the correction. The preview is a temporary image.
 
-Four photographed corners do not establish a rectangle's true aspect ratio.
-The core requires the known width-to-height ratio of a real rectangle, such as
-a sheet or reference. It never derives the true ratio from photographed edge
-lengths. A fresh distance reference in the rectified frame supplies plan scale;
-old source-image metres-per-pixel values cannot be reused after a projective warp.
-User-provided ratios and measurements still depend on the user's knowledge.
+Crop the corrected image, choose **Set distance reference**, select both
+endpoints of a known distance, and enter the distance in metres. After
+analysis, review the wall overlay in the editor, save, generate 3D and enter
+the walkthrough. Orientation, perspective and crop edits require a fresh
+measurement. A photographed rectangle's side lengths vary with perspective,
+so use independently known proportions, such as a sheet's dimensions.
 
 ## Core contract
 
@@ -58,16 +58,6 @@ synthetic image transform, not automatic reconstruction or real-photo accuracy.
 Private local evidence: outputs/perspective-core-qa-2026-11-17/verification.json.
 No new package, model, asset or dataset was downloaded.
 
-## Remaining integration
-
-- Strict upload validation, worker argument propagation, original-byte retention
-  and rejection of inherited source-space manual scale.
-- Four-corner preview, known-ratio input and fresh rectified-frame calibration.
-- Whole-state preparation undo/redo and invalidation of old crops/references.
-- End-to-end save, regeneration and walkthrough verification using permitted
-  photographed plans, with structural accuracy measured separately.
-
-
 ## Projective provenance and evaluator
 
 Commit 179ba1e adds `rectified_preparation_metadata(frame, roi, aw, ah)` and a
@@ -88,9 +78,15 @@ one misleading global projective scale. Legacy/v1/v2 evaluation is unchanged.
 across 88 source files passed. Independent geometry and malformed-record probes
 passed. Log: ../planstride-projective-tests-2026-11-17.log.
 
-The application still does not emit v3 through upload or the pipeline. That
-integration must require a known rectangle ratio and a fresh measurement,
-propagate strict arguments through workers, preserve original bytes and reset
-stale preparation references. For analysis scale, map the fresh measurement's
-two endpoints through the actual per-axis crop/resize transform and recompute
-pixels per metre. A nominal scalar resize multiplier can miss integer rounding.
+## Upload contract
+
+`POST /prepare-perspective` accepts the uploaded image, perspective fields and
+optional orientation. It returns the corrected PNG and its dimensions without
+creating a job. `POST /jobs` accepts `perspective` and
+`prepared_scale_reference` together. In that mode it rejects a
+`manual_scale` field, including an empty value, and expects crop coordinates
+and reference points in the rectified frame. The original uploaded bytes are
+available from the project's original-image endpoint. The analysis worker
+maps the reference through the actual padded crop and per-axis resize before
+computing pixels per metre. The editor uses the analysis raster and the
+worker's v3 record.
