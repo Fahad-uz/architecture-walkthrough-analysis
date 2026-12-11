@@ -5,6 +5,7 @@ import logging
 import multiprocessing
 import os
 import shutil
+import tempfile
 import threading
 import time
 import uuid
@@ -12,16 +13,19 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from multiprocessing.process import BaseProcess
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
+import cv2
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response
 from starlette.datastructures import UploadFile as StarletteUploadFile
+from starlette.concurrency import run_in_threadpool
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from architecture_walkthrough.config import AppConfig, load_config
@@ -46,6 +50,14 @@ from architecture_walkthrough.vision.image_preparation import (
     validate_quarter_turns,
     validate_straighten_degrees,
 )
+from architecture_walkthrough.vision.preprocessing import load_image
+from architecture_walkthrough.vision.perspective_rectification import (
+    PerspectiveFrame,
+    PerspectiveLimits,
+    perspective_frame,
+    validate_prepared_scale_reference,
+    warp_perspective,
+)
 from architecture_walkthrough.security.file_validation import (
     create_job_dir,
     ensure_within_directory,
@@ -58,6 +70,7 @@ LOGGER = logging.getLogger(__name__)
 
 FRONTEND_DIST = Path(__file__).resolve().parents[3] / "frontend" / "dist"
 MULTIPART_OVERHEAD_BYTES = 256 * 1024
+MANUAL_SCALE_TYPE = TypeAdapter(float)
 
 
 class RequestBodyLimitMiddleware:
@@ -147,6 +160,53 @@ async def _save_upload_with_limit(upload: UploadFile, destination: Path, max_byt
                 handle.write(chunk)
     finally:
         await upload.close()
+
+
+def _json_form_object(raw: str | None, field: str) -> dict[str, object]:
+    """Reject ambiguous JSON rather than silently taking a duplicate last key."""
+    def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        result: dict[str, object] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"duplicate {field} JSON key")
+            result[key] = value
+        return result
+
+    def invalid_constant(_value: str) -> None:
+        raise ValueError(f"{field} requires finite JSON numbers")
+
+    if not raw:
+        raise ValueError(f"{field} requires a JSON object")
+    try:
+        value = json.loads(raw, object_pairs_hook=unique, parse_constant=invalid_constant)
+    except (ValueError, TypeError) as exc:
+        raise ValueError(f"invalid {field}: {exc}") from exc
+    if type(value) is not dict:
+        raise ValueError(f"{field} requires a JSON object")
+    return value
+
+
+def _upload_perspective_frame(
+    config: AppConfig, width: int, height: int, turns: int, degrees: float,
+    perspective: dict[str, object],
+) -> PerspectiveFrame:
+    limits = PerspectiveLimits(
+        max_width_px=config.limits.max_image_width,
+        max_height_px=config.limits.max_image_height,
+        max_pixels=config.limits.max_image_width * config.limits.max_image_height,
+    )
+    return perspective_frame(
+        width, height, perspective, rotation_quarter_turns=turns,
+        straighten_degrees=degrees, limits=limits,
+    )
+
+
+def _perspective_preview_png(path: Path, frame: PerspectiveFrame) -> bytes:
+    prepared = warp_perspective(load_image(path), frame)
+    success, encoded = cv2.imencode(".png", prepared)
+    if not success:
+        raise ValueError("could not encode prepared image")
+    return encoded.tobytes()
 
 
 def _semantic_review_issues(model: FloorPlanModel) -> list[ValidationIssue]:
@@ -390,6 +450,8 @@ def _analysis_worker_entry(
     crop_rect: tuple[int, int, int, int] | None,
     rotation_quarter_turns: int = 0,
     straighten_degrees: float = 0,
+    perspective: dict[str, object] | None = None,
+    prepared_scale_reference: dict[str, object] | None = None,
 ) -> None:
     """Run the CPU-heavy analysis outside the API process.
 
@@ -401,6 +463,12 @@ def _analysis_worker_entry(
     staging_dir.mkdir(parents=True, exist_ok=True)
     try:
         config = AppConfig.model_validate(config_payload)
+        preparation: dict[str, Any] = {}
+        if perspective is not None or prepared_scale_reference is not None:
+            preparation = {
+                "perspective": perspective,
+                "prepared_scale_reference": prepared_scale_reference,
+            }
         model = analyze_image(
             image_path,
             staging_dir,
@@ -410,6 +478,7 @@ def _analysis_worker_entry(
             crop_rect=crop_rect,
             rotation_quarter_turns=rotation_quarter_turns,
             straighten_degrees=straighten_degrees,
+            **preparation,
         )
         export_simple_glb(model, staging_dir / "building.glb", registry_path=config.textures.registry_path)
     except Exception as exc:
@@ -755,7 +824,13 @@ class LocalJobRunner:
         crop_rect: tuple[int, int, int, int] | None,
         rotation_quarter_turns: int = 0,
         straighten_degrees: float = 0,
+        perspective: dict[str, object] | None = None,
+        prepared_scale_reference: dict[str, object] | None = None,
     ) -> BaseProcess:
+        preparation = (
+            (perspective, prepared_scale_reference)
+            if perspective is not None or prepared_scale_reference is not None else ()
+        )
         return self._analysis_context.Process(
             target=_analysis_worker_entry,
             args=(
@@ -766,6 +841,7 @@ class LocalJobRunner:
                 crop_rect,
                 rotation_quarter_turns,
                 straighten_degrees,
+                *preparation,
             ),
             daemon=True,
         )
@@ -852,6 +928,8 @@ class LocalJobRunner:
         crop_rect: tuple[int, int, int, int] | None,
         rotation_quarter_turns: int = 0,
         straighten_degrees: float = 0,
+        perspective: dict[str, object] | None = None,
+        prepared_scale_reference: dict[str, object] | None = None,
     ) -> None:
         self._reap_unmonitored_analyses()
         if not self._analysis_slots.acquire(blocking=False):
@@ -883,6 +961,10 @@ class LocalJobRunner:
                 job_dir = self._job_dir(record.job_id)
                 staging_dir = job_dir / f".analysis.{revision}"
                 staging_dir.mkdir(parents=False, exist_ok=False)
+                preparation = (
+                    (perspective, prepared_scale_reference)
+                    if perspective is not None or prepared_scale_reference is not None else ()
+                )
                 process = self._new_analysis_process(
                     image_path,
                     staging_dir,
@@ -891,6 +973,7 @@ class LocalJobRunner:
                     crop_rect,
                     rotation_quarter_turns,
                     straighten_degrees,
+                    *preparation,
                 )
                 operation = _AnalysisOperation(
                     process=process,
@@ -1474,6 +1557,7 @@ def _apply_correction_revision(
 def create_app() -> FastAPI:
     config = load_config()
     runner = LocalJobRunner(config)
+    preview_slots = threading.BoundedSemaphore(config.limits.max_concurrent_analyses)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -1502,18 +1586,79 @@ def create_app() -> FastAPI:
             "available": config.ai.gemini_enabled and bool(os.getenv("GEMINI_API_KEY")),
         }
 
+    @app.post("/prepare-perspective")
+    async def prepare_perspective(
+        request: Request,
+        file: UploadFile = File(...),
+        perspective: str | None = Form(None),
+        rotation_quarter_turns: str | None = Form(None),
+        straighten_degrees: str | None = Form(None),
+    ) -> Response:
+        """Preview the same one-pass raster that analysis uses, without a job."""
+        form = await request.form()
+        items = list(form.multi_items())
+        names = [name for name, _value in items]
+        allowed = {"file", "perspective", "rotation_quarter_turns", "straighten_degrees"}
+        if set(names) - allowed or len(names) != len(set(names)):
+            for _name, value in items:
+                if isinstance(value, StarletteUploadFile):
+                    await value.close()
+            raise HTTPException(status_code=400, detail="unexpected or duplicate multipart field")
+        try:
+            if "rotation_quarter_turns" in names and rotation_quarter_turns is None:
+                raise ValueError("rotation_quarter_turns must be an integer from 0 to 3")
+            turns = int(rotation_quarter_turns) if rotation_quarter_turns is not None else 0
+            validate_quarter_turns(turns)
+            if "straighten_degrees" in names and straighten_degrees is None:
+                raise ValueError("straighten_degrees must be a finite number from -15 to 15")
+            degrees = float(straighten_degrees) if straighten_degrees is not None else 0.0
+            validate_straighten_degrees(degrees)
+            spec = _json_form_object(perspective, "perspective")
+        except ValueError as exc:
+            await file.close()
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not preview_slots.acquire(blocking=False):
+            await file.close()
+            raise HTTPException(
+                status_code=429, detail="image preparation is busy; retry shortly",
+                headers={"Retry-After": "5"},
+            )
+        try:
+            config.paths.work_root.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix=".perspective-preview-", dir=config.paths.work_root) as temp:
+                path = Path(temp) / f"upload{Path(file.filename or '').suffix.lower()}"
+                await _save_upload_with_limit(file, path, config.limits.max_upload_mb * 1024 * 1024)
+                validated = await run_in_threadpool(validate_image_file, path, config.limits, file.content_type)
+                frame = _upload_perspective_frame(config, validated.width, validated.height, turns, degrees, spec)
+                png = await run_in_threadpool(_perspective_preview_png, path, frame)
+            return Response(
+                content=png, media_type="image/png",
+                headers={
+                    "X-Prepared-Width": str(frame.width),
+                    "X-Prepared-Height": str(frame.height),
+                    "Cache-Control": "no-store",
+                },
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            await file.close()
+            preview_slots.release()
+
     @app.post("/jobs", response_model=JobRecord)
     async def create_job(
         request: Request,
         file: UploadFile = File(...),
         use_gemini: bool = Form(True),
-        manual_scale: float | None = Form(None),
+        manual_scale: str | UploadFile | None = Form(None),
         crop_x: str | None = Form(None),
         crop_y: str | None = Form(None),
         crop_width: str | None = Form(None),
         crop_height: str | None = Form(None),
         rotation_quarter_turns: str | None = Form(None),
         straighten_degrees: str | None = Form(None),
+        perspective: str | None = Form(None),
+        prepared_scale_reference: str | None = Form(None),
     ) -> JobRecord:
         form = await request.form()
         allowed_fields = {
@@ -1526,6 +1671,8 @@ def create_app() -> FastAPI:
             "crop_height",
             "rotation_quarter_turns",
             "straighten_degrees",
+            "perspective",
+            "prepared_scale_reference",
         }
         form_items = list(form.multi_items())
         field_names = [name for name, _value in form_items]
@@ -1534,6 +1681,32 @@ def create_app() -> FastAPI:
                 if isinstance(value, StarletteUploadFile):
                     await value.close()
             raise HTTPException(status_code=400, detail="unexpected or duplicate multipart field")
+
+        spec = None
+        reference = None
+        try:
+            if "perspective" in field_names or "prepared_scale_reference" in field_names:
+                if "manual_scale" in field_names:
+                    raise ValueError("manual_scale cannot be used with perspective; calibrate the prepared image")
+                if "perspective" not in field_names or "prepared_scale_reference" not in field_names:
+                    raise ValueError("perspective requires a fresh prepared_scale_reference together")
+                spec = _json_form_object(perspective, "perspective")
+                reference = _json_form_object(prepared_scale_reference, "prepared_scale_reference")
+        except ValueError as exc:
+            await file.close()
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        # Inspect field presence above before converting legacy manual scales.
+        manual_metres_per_pixel = None
+        if manual_scale is not None:
+            try:
+                manual_metres_per_pixel = MANUAL_SCALE_TYPE.validate_python(manual_scale)
+            except PydanticValidationError as exc:
+                await file.close()
+                errors = exc.errors(include_url=False, include_input=isinstance(manual_scale, str))
+                for error in errors:
+                    error["loc"] = ("body", "manual_scale")
+                raise RequestValidationError(errors) from exc
 
         try:
             if "rotation_quarter_turns" in field_names and rotation_quarter_turns is None:
@@ -1581,8 +1754,15 @@ def create_app() -> FastAPI:
                 config.limits.max_upload_mb * 1024 * 1024,
             )
             validated = validate_image_file(upload_path, config.limits, file.content_type)
+            frame = None
+            if spec is not None:
+                frame = _upload_perspective_frame(config, validated.width, validated.height, turns, degrees, spec)
+                validate_prepared_scale_reference(reference, frame.width, frame.height)
             if crop_rect is not None:
-                width, height = prepared_dimensions(validated.width, validated.height, turns, degrees)
+                width, height = (
+                    (frame.width, frame.height) if frame is not None
+                    else prepared_dimensions(validated.width, validated.height, turns, degrees)
+                )
                 validate_crop_rect(crop_rect, width, height)
         except ValueError as exc:
             upload_path.unlink(missing_ok=True)
@@ -1598,7 +1778,11 @@ def create_app() -> FastAPI:
         job_config = config.model_copy(deep=True)
         job_config.ai.gemini_enabled = use_gemini
         try:
-            runner.start_analysis(record, safe_path, job_config, manual_scale, crop_rect, turns, degrees)
+            preparation = (spec, reference) if spec is not None else ()
+            runner.start_analysis(
+                record, safe_path, job_config, manual_metres_per_pixel, crop_rect,
+                turns, degrees, *preparation,
+            )
         except HTTPException as exc:
             if exc.status_code in {429, 503}:
                 runner.discard_created_job(record)
