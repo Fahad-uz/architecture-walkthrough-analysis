@@ -173,8 +173,10 @@ def perpendicular_endpoint_gaps(
     seen: set[tuple[tuple[float, float], tuple[float, float]]] = set()
     for wall, perpendicular in ((horizontal, vertical), (vertical, horizontal)):
         for source in wall:
-            for endpoint in (source.start, source.end):
+            for endpoint, opposite in ((source.start, source.end), (source.end, source.start)):
                 point = Point(endpoint.x, endpoint.y)
+                outward_x = endpoint.x - opposite.x
+                outward_y = endpoint.y - opposite.y
                 aligned_targets: list[tuple[float, WallSegment, Point]] = []
                 for target in perpendicular:
                     target_line = LineString(
@@ -194,6 +196,12 @@ def perpendicular_endpoint_gaps(
                         else abs(float(projected.x) - endpoint.x)
                     )
                     if alignment_error > 1e-6:
+                        continue
+                    # Looking back through a short wall can mistake the wall
+                    # itself for a doorway and hide a real gap ahead. Retain
+                    # zero-distance junctions so they still block extension.
+                    along = (projected.x - endpoint.x) * outward_x + (projected.y - endpoint.y) * outward_y
+                    if along < -1e-9:
                         continue
                     distance = point.distance(projected)
                     aligned_targets.append((distance, target, projected))

@@ -116,6 +116,23 @@ def test_perpendicular_door_sized_corner_gap_can_bridge_topology() -> None:
     assert result.unclosed_gaps[0]["corner_bridge"] is True
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("vertical", [False, True])
+def test_corner_gaps_only_extend_outward_from_wall_ends(reverse: bool, vertical: bool) -> None:
+    def wall(name: str, x1: float, y1: float, x2: float, y2: float) -> WallSegment:
+        if reverse:
+            x1, y1, x2, y2 = x2, y2, x1, y1
+        return _wall(name, y1, x1, y2, x2) if vertical else _wall(name, x1, y1, x2, y2)
+
+    short = wall("short", 0, 0, 0.8, 0)
+    joined = wall("joined", 0, -2, 0, 2)
+    opposite = wall("opposite", 1.8, -2, 1.8, 2)
+    assert perpendicular_endpoint_gaps([short, joined], 0.55, 1.4) == []
+    gaps = perpendicular_endpoint_gaps([short, joined, opposite], 0.55, 1.4)
+    assert [(gap["wall_a"], gap["wall_b"]) for gap in gaps] == [("short", "opposite")]
+    assert gaps[0]["length_m"] == pytest.approx(1.0)
+
+
 def test_collinear_gap_grouping_sorts_spans_after_coordinate_matching() -> None:
     # Slightly offset detector centerlines used to sort by x first, leaving the
     # upper segment before the lower segment and silently missing their gap.
