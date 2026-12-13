@@ -218,6 +218,38 @@ def test_interior_mask_break_on_single_wall_is_detected() -> None:
     assert door.end_offset_m == pytest.approx(3.9, abs=0.1)
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("symbol", ["door", "glazing", "outline", "unflanked", "single", "crossing"])
+def test_drawn_frame_inside_a_solid_wall_requires_distinct_symbol_evidence(symbol, reverse):
+    dark = _blank()
+    thin = _blank()
+    cv2.rectangle(dark, (50, 146), (449, 154), 255, -1)
+    dark[146:155, 200:260] = 0
+    dark[146, 200:260] = 255
+    if symbol != "single":
+        dark[154, 200:260] = 255
+    if symbol in {"glazing", "unflanked", "crossing"}:
+        dark[150, 200:260] = 255
+    if symbol == "unflanked":
+        dark[147:154, 50:200] = 0
+    if symbol == "door":
+        cv2.ellipse(thin, (200, 146), (60, 60), 0, 270, 360, 255, 2)
+    walls = [_wall("main", 9, 3, 1, 3) if reverse else _wall("main", 1, 3, 9, 3)]
+    if symbol == "crossing":
+        walls.append(_wall("partition", 4.6, 3, 4.6, 5))
+    result = detect_local_openings(walls, dark, thin, PPM, HEIGHT, SETTINGS, DEFAULTS)
+
+    assert len(result.doors) == int(symbol == "door")
+    assert len(result.windows) == int(symbol == "glazing")
+    for opening in result.doors + result.windows:
+        assert opening.center.x == pytest.approx(4.6, abs=.03)
+        assert opening.width_m == pytest.approx(1.2, abs=.03)
+        assert opening.wall_id == "main"
+    if symbol == "door":
+        assert result.doors[0].hinge_side == ("end" if reverse else "start")
+        assert result.doors[0].swing_side == ("right" if reverse else "left")
+
+
 def test_confirmed_opening_lets_rooms_close_across_the_gap() -> None:
     dark = _blank()
     thin = _blank()

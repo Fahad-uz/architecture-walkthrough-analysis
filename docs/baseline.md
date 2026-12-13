@@ -216,3 +216,24 @@ each saved report. Substitute each run's output paths in this command.
   --baseline outputs/benchmark-development-baseline/report.json \
   --output outputs/benchmark-development-v2-metrics
 ```
+
+### Framed openings, 13 December 2026
+
+A third automatic run used the same images and protocol v2 after adding a
+cross-section check for framed openings inside solid walls. All 70 analyses
+completed. The same 66 drawings were scorable. Wall, room and stair geometry
+matched 1f8af07 on every input. The changes added six doors and 26 windows.
+Five new doors and 18 new windows matched. One new door and eight new windows
+failed the placement or category test. Missing openings remain common.
+
+| Drawing style | Doors matched / predicted / labelled | Windows matched / predicted / labelled |
+| --- | ---: | ---: |
+| colorful | 6 / 10 / 236 | 7 / 14 / 211 |
+| high_quality | 3 / 5 / 203 | 14 / 27 / 173 |
+| high_quality_architectural | 1 / 30 / 251 | 7 / 56 / 257 |
+| Overall | 10 / 45 / 690 | 28 / 97 / 641 |
+
+Pooled door precision reached 22.22%, recall 1.45% and F1 0.02721.
+Window precision reached 28.87%, recall 4.37% and F1 0.07588. These results
+fall well short of the opening target. Performance is particularly poor on
+architectural drawings. No manually corrected plans entered these figures.

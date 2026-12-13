@@ -988,3 +988,45 @@ skips and two existing dependency warnings. Ruff and diff checks passed.
 No downloads or quarantine access. Next evaluate ink profiles for wall-internal
 window lines, require symbol evidence, check door confusion and compare on all
 development plans. The full upgrade and independent evaluation remain open.
+
+## Framed door and window evidence, 13 December 2026
+
+The opening evaluator is 9171d0a. GitHub CI passed for all four preceding
+commits this session. The earlier presence check treated any ink crossing the
+span as wall material. When dense wall runs flank an outlined frame, the new
+pass checks for separated longitudinal strokes. It requires a strong quarter
+arc for a door or three tracks, clear channels and no substantial swing for
+glazing. It skips existing intervals and intersecting walls. The synthetic
+door and window cases failed in both wall directions before the fix.
+
+- All 70 AI-off development analyses completed in `frames70/`. See
+  `v2-frames-metrics/report.json` and `validate_frames.py frames70 v2-frames`
+  in `outputs/resume-20261213.pftjaQ/`. Reproduction and per-style results
+  are in `docs/baseline.md`. On 66 scored drawings the detector matched
+  10/690 labelled doors from 45 predictions and 28/641 labelled windows
+  from 97 predictions. Compared with 1f8af07 this adds five matched doors
+  and 18 matched windows. Nine additions missed. Inspect the door on 7100
+  and windows on 971, 10149, 918, 7949, 9902 and 6113 for class and interval
+  errors. Two-track outlines alone often occurred on both classes.
+- Wall, room and stair geometry matched on all 70 plans. No additional
+  validation issue codes or lost routes. Only 9045 changed camera waypoints.
+  Its two-point segment passed the 0.30 m planner check. Both private QA
+  sources were reanalysed with the same parameters. Walls, openings, rooms,
+  stairs, routes and warnings matched the earlier browser jobs. They still
+  lack confirmed openings.
+- Native Blender 4.5.13 crashed at startup inside the sandbox. The approved
+  local retry exported 9045 in 1.39 s (499,072 bytes, two door leaves, six
+  glass nodes) and 4575 in 1.07 s (472,284 bytes, two leaves, one glass
+  node). GLB headers, lengths and node lists checked with no gate override
+  or light bake. See `exports-native.log`, `export-*/qa.json`. No downloads.
+- 31 opening tests and the full suite passed (1,148 passed, nine optional
+  skips, two existing warnings). Ruff, mypy and diff checks passed. No
+  reserved plan access. Port 8001 still serves the pre-session process.
+  Refresh the runtime before further browser verification of detector edits.
+
+Next diagnose false positives and missing symbols on architectural pages,
+including door/window confusion and scale. Check live doorway passage and
+collisions, stairs and disconnected regions with the updated backend. Continue
+the remaining brief including real photographs, materials, furnishings,
+lighting, browser performance and independently reviewed metrics. Keep all
+30 reserved plans sealed until the final protocol and split are verified.

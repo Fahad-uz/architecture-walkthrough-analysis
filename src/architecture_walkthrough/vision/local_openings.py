@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
+from shapely.geometry import LineString
 
 from architecture_walkthrough.config import GeometryDefaults, OpeningDetectionSettings
 from architecture_walkthrough.geometry.models import DoorOpening, Point2D, WallSegment, WindowOpening
 from architecture_walkthrough.geometry.wall_graph import collinear_gaps, perpendicular_endpoint_gaps
+from architecture_walkthrough.vision.wall_detection import _true_runs
 
 # Openings must come from local image evidence. Gemini may only classify
 # ambiguous candidates (door vs cabinet arc); it never supplies coordinates.
@@ -257,6 +260,72 @@ def _arc_coverage(
     if supported_sections < 3:
         return 0.0
     return _coverage(mask, points)
+
+
+def _framed_runs(
+    mask: np.ndarray, p0: np.ndarray, p1: np.ndarray, half_thickness: float,
+    ppm: float, settings: OpeningDetectionSettings,
+) -> Iterator[tuple[np.ndarray, np.ndarray, int]]:
+    """Find hollow frames between solid jambs, even when tracks cross the entire gap."""
+    length = float(np.linalg.norm(p1 - p0))
+    if half_thickness < 3 or length <= 1:
+        return
+    direction = (p1 - p0) / length
+    normal = np.array([-direction[1], direction[0]])
+    radius = round(1.6 * half_thickness)
+    base = _segment_points(p0, p1, round(length) + 1)
+    offsets = np.arange(-radius, radius + 1)
+    map_x = base[:, 0] + offsets[:, None] * normal[0]
+    map_y = base[:, 1] + offsets[:, None] * normal[1]
+    band = cv2.remap(mask, map_x.astype(np.float32), map_y.astype(np.float32), cv2.INTER_NEAREST) > 0
+    core = max(2, round(0.65 * half_thickness))
+    solid = band[radius - core:radius + core + 1].mean(axis=0) >= 0.68
+    flank = max(5, round(0.12 * ppm))
+    margin = max(flank, round(settings.min_flank_m * ppm))
+    minimum = min(settings.min_door_width_m, settings.min_window_width_m)
+    maximum = max(settings.max_door_width_m, settings.max_window_width_m)
+    for start, end in _true_runs(~solid, max_gap=2):
+        if start < margin or end + margin > len(base):
+            continue
+        width = float(np.linalg.norm(base[end] - base[start])) / ppm
+        if not minimum <= width <= maximum:
+            continue
+        if min(solid[start - flank:start].mean(), solid[end:end + flank].mean()) < 0.8:
+            continue
+        # Measure long tracks away from the jambs. A thick stripe must
+        # never count as two tracks just because two samples hit it.
+        inset = round(0.08 * (end - start))
+        profile = band[:, start + inset:end - inset].mean(axis=1)
+        tracks = _true_runs(profile >= 0.70, max_gap=0)
+        if len(tracks) < 2 or not tracks[0][0] < radius < tracks[-1][1]:
+            continue
+        channels = _true_runs(profile[tracks[0][0]:tracks[-1][1]] <= 0.20, max_gap=0)
+        if channels:
+            yield base[start], base[end], min(len(tracks), len(channels) + 1)
+
+
+def _frame_swing(
+    thin_mask: np.ndarray, start: np.ndarray, end: np.ndarray, half_thickness: float,
+) -> tuple[float, str, str]:
+    """Check quarter arcs originating on the centreline or either face of the frame."""
+    width = float(np.linalg.norm(end - start))
+    direction = (end - start) / width
+    best = 0.0
+    hinge = side = ""
+    for name, point, inward in (("start", start, direction), ("end", end, -direction)):
+        for sign in (-1.0, 1.0):
+            normal = np.array([-inward[1], inward[0]]) * sign
+            for shift in (0.0, 0.5, 1.0, 1.5):
+                center = point + normal * half_thickness * shift
+                for trim in (0.0, 0.5, 1.0, -0.5):
+                    radius = width - trim * half_thickness
+                    coverage = _arc_coverage(thin_mask, center, radius, inward, sign)
+                    if coverage > best:
+                        best, hinge = coverage, name
+                        # Pixel Y points down. Swing is relative to wall start,
+                        # whereas the arc is sampled from the chosen hinge.
+                        side = "left" if (sign < 0) == (name == "start") else "right"
+    return best, hinge, side
 
 
 def _score_candidate(
@@ -650,6 +719,35 @@ def detect_local_openings(
                     swing_side=swing,
                 )
             )
+
+        for start, end, tracks in _framed_runs(dark_structural, p0, p1, half_thickness_px, ppm, settings):
+            lo = float(np.linalg.norm(start - p0)) / ppm
+            hi = float(np.linalg.norm(end - p0)) / ppm
+            if any(c.wall_id == wall.id and lo < c.end_offset_m and hi > c.start_offset_m for c in candidates):
+                continue
+            a = _point_at_offset(wall, lo)
+            b = _point_at_offset(wall, hi)
+            span = LineString([(a.x, a.y), (b.x, b.y)])
+            if any(
+                other is not wall and span.intersects(
+                    LineString([(other.start.x, other.start.y), (other.end.x, other.end.y)])
+                )
+                for other in working.values()
+            ):
+                continue
+            arc, frame_hinge, frame_side = _frame_swing(thin_mask, start, end, half_thickness_px)
+            if arc >= max(0.70, settings.arc_coverage_threshold):
+                if settings.min_door_width_m <= hi - lo <= settings.max_door_width_m:
+                    candidates.append(OpeningCandidate(
+                        str(wall.id), lo, hi, "door", min(0.90, arc),
+                        ("solid_jambs", "parallel_frame", "swing_arc"), frame_hinge, frame_side,
+                    ))
+            elif tracks >= 3 and arc < settings.arc_coverage_threshold and (
+                settings.min_window_width_m <= hi - lo <= settings.max_window_width_m
+            ):
+                candidates.append(OpeningCandidate(
+                    str(wall.id), lo, hi, "window", 0.75, ("solid_jambs", "glazing_tracks"),
+                ))
 
     doors: list[DoorOpening] = []
     windows: list[WindowOpening] = []
