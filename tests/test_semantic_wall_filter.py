@@ -123,6 +123,31 @@ def test_grounded_wall_through_stair_treads_is_rejected() -> None:
     assert result.walls == [perimeter]
 
 
+def test_colored_network_preserves_only_walls_with_continuous_support() -> None:
+    objects = np.zeros((120, 180), dtype=np.uint8)
+    objects[40:86, 30:151] = 255
+    structural = np.zeros_like(objects)
+    structural[48, 35:145] = 255
+    structural[70, 35:60] = 255
+
+    def band(y: int) -> WallSegment:
+        return WallSegment(
+            start=Point2D(x=35, y=y),
+            end=Point2D(x=145, y=y),
+            evidence_source="wall_band",
+        )
+
+    wall, furniture_edge, briefly_colored = band(50), band(58), band(71)
+    result = filter_walls_near_colored_objects(
+        [wall, furniture_edge, briefly_colored],
+        objects,
+        colored_structural_wall_ink=structural,
+    )
+
+    assert result.walls == [wall]
+    assert result.rejected == [furniture_edge, briefly_colored]
+
+
 def test_local_oriented_footprint_rejects_counter_outline_and_preserves_external() -> None:
     footprint = LocalObjectFootprint(
         category="kitchen_counter",

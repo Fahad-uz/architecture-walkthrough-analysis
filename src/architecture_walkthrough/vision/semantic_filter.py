@@ -67,6 +67,7 @@ def filter_walls_near_colored_objects(
     walls: list[WallSegment],
     colored_object_mask: np.ndarray | None,
     *,
+    colored_structural_wall_ink: np.ndarray | None = None,
     coverage_threshold: float = 0.52,
     dilation_ratio: float = 0.0125,
     preserve_long_external: bool = True,
@@ -77,7 +78,8 @@ def filter_walls_near_colored_objects(
     its black/blue outline are adjacent, not coincident.  A wall crossing an
     object only briefly remains intact; a line following most of a sofa,
     counter, bed or hatch is rejected.  Long envelope walls are protected even
-    when a balcony or fitted counter touches them.
+    when a balcony or fitted counter touches them. Measured wall bands
+    supported by a sparse network of colored structural ink also survive.
     """
 
     if colored_object_mask is None or colored_object_mask.ndim != 2 or not walls:
@@ -90,6 +92,14 @@ def filter_walls_near_colored_objects(
         (dilation_px * 2 + 1, dilation_px * 2 + 1),
     )
     dilated = cv2.dilate(colored_object_mask, kernel) > 0
+    structural_support = None
+    if colored_structural_wall_ink is not None and np.any(colored_structural_wall_ink):
+        if colored_structural_wall_ink.shape != colored_object_mask.shape:
+            raise ValueError("colored structural and object masks must use the same image frame")
+        # A two-pixel allowance accounts for the measured centerline falling
+        # just off the ink. The wider object dilation does not apply here.
+        structural_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+        structural_support = cv2.dilate(colored_structural_wall_ink, structural_kernel) > 0
     sample_count = 81
     kept: list[WallSegment] = []
     rejected: list[WallSegment] = []
@@ -97,14 +107,12 @@ def filter_walls_near_colored_objects(
         if preserve_long_external and wall.external and wall_length(wall) >= basis * 0.24:
             kept.append(wall)
             continue
-        covered = 0
-        for amount in np.linspace(0.0, 1.0, sample_count):
-            x = int(round(wall.start.x + (wall.end.x - wall.start.x) * float(amount)))
-            y = int(round(wall.start.y + (wall.end.y - wall.start.y) * float(amount)))
-            x = max(0, min(width - 1, x))
-            y = max(0, min(height - 1, y))
-            covered += int(dilated[y, x])
-        if covered / sample_count >= coverage_threshold:
+        xs = np.clip(np.rint(np.linspace(wall.start.x, wall.end.x, sample_count)).astype(int), 0, width - 1)
+        ys = np.clip(np.rint(np.linspace(wall.start.y, wall.end.y, sample_count)).astype(int), 0, height - 1)
+        if (
+            dilated[ys, xs].mean() >= coverage_threshold
+            and (structural_support is None or structural_support[ys, xs].mean() < 0.70)
+        ):
             rejected.append(wall)
         else:
             kept.append(wall)

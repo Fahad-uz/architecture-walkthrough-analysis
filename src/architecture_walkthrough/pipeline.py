@@ -908,6 +908,10 @@ def analyze_image(
     local_color_wall_filter = filter_walls_near_colored_objects(
         wall_detection.walls,
         local_colored_object_mask,
+        colored_structural_wall_ink=_read_grayscale(
+            preprocessing.layers["colored_structural_wall_ink"],
+            "colored structural wall ink",
+        ),
     )
     local_text_wall_filter = filter_walls_near_text_regions(
         local_color_wall_filter.walls,
