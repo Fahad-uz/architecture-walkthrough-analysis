@@ -45,17 +45,18 @@ function findTargets(model: FloorPlanModel, ids: string[]): ReviewTarget[] {
     typeof item.id === "string" && ids.includes(item.id) ? [{ kind, index, id: item.id }] : []));
 }
 
+const gapReport = /^unclosed gap of (\d+(?:\.\d+)?) m between walls (\S+) and (\S+)$/;
+const openingReport = /^ambiguous on (\S+) at (-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?) m \(width heuristic only\)$/;
+
 function referencedIds(issue: IssueInput): string[] {
   const ids = issue.element_id ? [issue.element_id] : [];
   // Legacy backend issue formats carry explicit IDs in text. Do not infer a
   // nearest object or extract arbitrary words from unrelated issue messages.
-  const gap = issue.code === "unclosed_wall_gap"
-    ? /^unclosed gap of [\d.]+ m between walls (\S+) and (\S+)$/.exec(issue.message) : null;
-  const opening = issue.code === "ambiguous_opening"
-    ? /^ambiguous on (\S+) at [\d.]+-[\d.]+ m \(width heuristic only\)$/.exec(issue.message) : null;
+  const gap = issue.code === "unclosed_wall_gap" ? gapReport.exec(issue.message) : null;
+  const opening = issue.code === "ambiguous_opening" ? openingReport.exec(issue.message) : null;
   const crossing = issue.code === "wall_crossing_without_junction"
     ? /^walls (\S+) and (\S+) cross without a shared junction$/.exec(issue.message) : null;
-  if (gap) ids.push(gap[1], gap[2]);
+  if (gap) ids.push(gap[2], gap[3]);
   if (opening) ids.push(opening[1]);
   if (crossing) ids.push(crossing[1], crossing[2]);
   return [...new Set(ids)].sort();
@@ -195,6 +196,62 @@ export function reviewTargetPoints(model: FloorPlanModel, target: ReviewTarget):
   if (Array.isArray(item.points)) return item.points.filter(point);
   if (Array.isArray(item.polygon) && item.polygon.length) return item.polygon.filter(point);
   return point(item.center) ? [item.center] : [];
+}
+
+// A width-only finding may extend beyond its first wall. Only mark a gap if
+// the second wall is independently identified by a matching validation report.
+// Recompute on edits so a stale report can't leave a detached marker behind.
+export function reviewGapSpan(
+  model: FloorPlanModel, issue: ReviewIssue, issues: ReviewIssue[],
+): [Point2D, Point2D] | null {
+  if (!["metres", "cartesian_metres"].includes(model.coordinate_system)) return null;
+  const opening = issue.code === "ambiguous_opening" ? openingReport.exec(issue.message) : null;
+  if (!opening && issue.code !== "unclosed_wall_gap") return null;
+  const matches: [Point2D, Point2D][] = [];
+  // Distances in the report are rounded to hundredths of a metre.
+  const agrees = (measured: number, stated: string) => Math.abs(measured - Number(stated)) <= 0.005001;
+  // Bound lateral drift by the same thickness rule as the wall graph.
+  const thickness = model.walls.reduce((limit, wall) => Math.min(limit, wall.thickness_m), Infinity);
+  const alignment = Math.max(0.04, 1.5 * thickness);
+  for (const report of opening ? issues : [issue]) {
+    if (report.code !== "unclosed_wall_gap") continue;
+    const gap = gapReport.exec(report.message);
+    if (!gap || (opening && gap[2] !== opening[1]) || gap[2] === gap[3]) continue;
+    const ends = [gap[2], gap[3]].map((id) => {
+      const targets = findTargets(model, [id]);
+      if (targets.length !== 1 || targets[0].kind !== "walls") return [];
+      return reviewTargetPoints(model, targets[0]);
+    });
+    if (ends.some((pair) => pair.length !== 2)) continue;
+    const [source, other] = ends;
+    // Use only axis-aligned spans. Diagonals and ambiguous projections keep
+    // the existing full-wall focus rather than claiming a precise location.
+    const axis = source[0].x === source[1].x ? "y" : "x";
+    const cross = axis === "x" ? "y" : "x";
+    if (source[0][cross] !== source[1][cross] || source[0][axis] === source[1][axis]) continue;
+    if (other[0][cross] === other[1][cross] && other[0][axis] !== other[1][axis]) {
+      // The wall graph lists the lower span first regardless of endpoint order.
+      const a = source[0][axis] > source[1][axis] ? source[0] : source[1];
+      const b = other[0][axis] < other[1][axis] ? other[0] : other[1];
+      const width = b[axis] - a[axis];
+      if (width <= 0 || !Number.isFinite(alignment) || Math.abs(a[cross] - b[cross]) > alignment) continue;
+      if (opening) {
+        const signed = source[1][axis] > source[0][axis] ? 1 : -1;
+        const offsets = [a, b].map((p) => signed * (p[axis] - source[0][axis]));
+        if (!agrees(Math.min(...offsets), opening[2]) || !agrees(Math.max(...offsets), opening[3])) continue;
+      } else if (!agrees(width, gap[1])) continue;
+      matches.push([a, b]);
+    } else if (!opening && other[0][axis] === other[1][axis] && other[0][cross] !== other[1][cross]) {
+      // At a T junction the other end can lie inside the perpendicular wall.
+      const position = other[0][axis];
+      const [first, last] = source.map((p) => position - p[axis]);
+      if (first * last <= 0) continue; // Already intersects the source wall.
+      const a = Math.abs(first) < Math.abs(last) ? source[0] : source[1];
+      if ((a[cross] - other[0][cross]) * (a[cross] - other[1][cross]) > 0) continue;
+      if (agrees(Math.abs(position - a[axis]), gap[1])) matches.push([a, { ...a, [axis]: position }]);
+    }
+  }
+  return matches.length === 1 ? matches[0] : null;
 }
 
 export function issueGuidance(issue: ReviewIssue): string {

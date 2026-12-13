@@ -8,7 +8,7 @@ import {
   type DraftEnvelope, type DraftVersion, type EditHistory,
 } from "../editorHistory";
 import {
-  acknowledgeIssue, acknowledgementState, collectReviewIssues, issueGuidance, reviewTargetPoints,
+  acknowledgeIssue, acknowledgementState, collectReviewIssues, issueGuidance, reviewGapSpan, reviewTargetPoints,
   type ReviewIssue,
 } from "../editorWarnings";
 import { addPosition, createFurniture, FURNITURE_PRESETS, furnitureFootprint, furnitureLabel, overlapWarnings } from "../editorFurniture";
@@ -890,6 +890,7 @@ export default function EditorPage() {
     : [], [model, selectedFurniture, savedRouteSource]);
   const reviewIssues = useMemo(() => model ? collectReviewIssues(model, report?.issues) : [], [model, report]);
   const focusedIssue = reviewIssues.find((issue) => issue.id === focusedIssueId);
+  const focusedGap = model && focusedIssue ? reviewGapSpan(model, focusedIssue, reviewIssues)?.map(toPx) : null;
   const focused3D = useMemo(() => model && focusedIssue ? reviewIssue3DFocus(model, focusedIssue) : null, [model, focusedIssue]);
   const focused3DLink = review3DLinkState(focused3D, { dirty, saving, modelAvailable: savedPreviewAvailable });
   const blockingIssueCount = report?.issues.filter((issue) => ["error", "severe"].includes(issue.severity)).length ?? 0;
@@ -901,7 +902,8 @@ export default function EditorPage() {
     setPending(null);
     const target = issue.targets.find((item) => ["walls", "doors", "windows", "rooms", "balconies"].includes(item.kind));
     setSelection(target ? { kind: target.kind as NonNullable<Selection>["kind"], index: target.index } : null);
-    const points = issue.targets.flatMap((item) => reviewTargetPoints(model, item).map(toPx));
+    const gap = reviewGapSpan(model, issue, reviewIssues);
+    const points = gap?.map(toPx) ?? issue.targets.flatMap((item) => reviewTargetPoints(model, item).map(toPx));
     if (issue.location) points.push({ x: issue.location.x * imageWidth, y: issue.location.y * imageHeight });
     if (!points.length || !image) {
       fitToPlan();
@@ -1231,7 +1233,20 @@ export default function EditorPage() {
                   );
                 }),
               )}
-              {focusedIssue?.targets.map((target) => {
+              {focusedGap ? (
+                <Group listening={false}>
+                  {["#fff", "#bf2808"].map((stroke, layer) => (
+                    <Group key={stroke}>
+                      <Line points={focusedGap.flatMap((p) => [p.x, p.y])} stroke={stroke}
+                        strokeWidth={(layer ? 3 : 6) / view.scale} dash={[9 / view.scale, 5 / view.scale]} />
+                      {focusedGap.map((p, index) => (
+                        <Circle key={index} x={p.x} y={p.y} radius={13 / view.scale}
+                          stroke={stroke} strokeWidth={(layer ? 4 : 7) / view.scale} />
+                      ))}
+                    </Group>
+                  ))}
+                </Group>
+              ) : focusedIssue?.targets.map((target) => {
                 const points = reviewTargetPoints(model, target).map(toPx);
                 return points.length === 1 ? (
                   <Circle key={`review-${target.kind}-${target.id}`} x={points[0].x} y={points[0].y}
@@ -1657,6 +1672,9 @@ export default function EditorPage() {
                       {located ? "Select the finding to focus its source location." : "Whole-plan finding or unavailable object; no exact source location is provided."}
                     </div>
                     {focusedIssueId === issue.id && <>
+                      {focusedGap && <p style={{ fontSize: 12 }}>
+                        The two red rings mark a possible gap. Check the source before adding a door or window.
+                      </p>}
                       <p style={{ fontSize: 12 }}>{issueGuidance(issue)}</p>
                       {focused3DLink.enabled
                         ? <Link className="button-link" to={findingPath(jobId, "preview", issue.id)}>View in 3D</Link>

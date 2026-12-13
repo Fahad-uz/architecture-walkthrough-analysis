@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  acknowledgeIssue, acknowledgementState, collectReviewIssues, issueFingerprint, reviewTargetPoints,
+  acknowledgeIssue, acknowledgementState, collectReviewIssues, issueFingerprint, reviewGapSpan, reviewTargetPoints,
 } from "../src/editorWarnings.ts";
 import type { FloorPlanModel } from "../src/types.ts";
 
@@ -44,6 +44,56 @@ test("legacy gap and ambiguous-opening messages focus only verified referenced w
   assert.equal(issues[1].targets[0].id, "wall-a");
   assert.deepEqual(issues[2].targets, []);
   assert.deepEqual(issues[3].targets, []);
+});
+
+const gap = { code: "unclosed_wall_gap", severity: "warning", message: "unclosed gap of 0.90 m between walls wall-a and wall-b" };
+const possible = { code: "ambiguous_opening", severity: "warning", message: "ambiguous on wall-a at 5.00-5.90 m (width heuristic only)" };
+
+test("a reported gap and its width-only opening focus the measured ends without changing the plan", () => {
+  const plan = model();
+  Object.assign(plan.walls[1], { start: { x: 9, y: 0.03 }, end: { x: 5.903, y: 0.03 } });
+  const before = structuredClone(plan);
+  const issues = collectReviewIssues(plan, [possible, gap]);
+  for (const item of issues) {
+    assert.deepEqual(reviewGapSpan(plan, item, issues), [plan.walls[0].end, plan.walls[1].end]);
+  }
+  assert.deepEqual(plan, before);
+  assert.equal(reviewGapSpan(plan, issues[0], [issues[0]]), null, "no independent gap reference");
+  plan.walls[1].end.x = 6.2;
+  for (const item of issues) assert.equal(reviewGapSpan(plan, item, issues), null, "stale dimensions");
+});
+
+test("vertical gaps support reversed wall direction and signed offsets", () => {
+  const plan = model();
+  Object.assign(plan.walls[0], { start: { x: 5, y: 2 }, end: { x: 5, y: 0 } });
+  plan.walls[1].start.y = 2.9;
+  const issues = collectReviewIssues(plan, [gap, { ...possible, message: "ambiguous on wall-a at -0.90-0.00 m (width heuristic only)" }]);
+  for (const item of issues) assert.deepEqual(reviewGapSpan(plan, item, issues), [plan.walls[0].start, plan.walls[1].start]);
+});
+
+test("a perpendicular gap projects onto the wall only inside its measured extent", () => {
+  const plan = model();
+  plan.walls[0].end.x = 4.1;
+  plan.walls[1].start.y = -2;
+  const issues = collectReviewIssues(plan, [gap, possible]);
+  assert.deepEqual(reviewGapSpan(plan, issues[0], issues), [{ x: 4.1, y: 0 }, { x: 5, y: 0 }]);
+  assert.equal(reviewGapSpan(plan, issues[1], issues), null);
+  plan.walls[0].end.x = 5.9;
+  assert.equal(reviewGapSpan(plan, issues[0], issues), null, "a reported span over an existing wall is not a gap");
+  plan.walls[0].end.x = 4.1;
+  plan.walls[1].start.y = 0.1;
+  assert.equal(reviewGapSpan(plan, issues[0], issues), null);
+});
+
+test("do not draw a precise gap for duplicate, missing, diagonal or unrelated walls", () => {
+  const plan = model();
+  Object.assign(plan.walls[1], { start: { x: 5.9, y: 0 }, end: { x: 9, y: 0 } });
+  const issues = collectReviewIssues(plan, [gap, possible]);
+  for (const other of [[], [plan.walls[1], plan.walls[1]], [{ ...plan.walls[1], end: { x: 9, y: 1 } }],
+    [{ ...plan.walls[1], start: { x: 5.9, y: 3 }, end: { x: 9, y: 3 } }]]) {
+    const changed = { ...plan, walls: [plan.walls[0], ...other] };
+    for (const item of issues) assert.equal(reviewGapSpan(changed, item, issues), null);
+  }
 });
 
 test("semantic source locations are deduplicated and invalid locations never fabricate focus", () => {
