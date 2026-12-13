@@ -965,3 +965,26 @@ Next measure category-specific door/window agreement using the existing
 position and interval tolerances before improving symbol detection. Run the
 full development comparison, preserve the evidence and revisit navigation,
 visuals and real photos. All paths above are under `outputs/resume-20261213.pftjaQ/`.
+
+## Opening evaluator and full comparison, 13 December 2026
+
+The repeated-closure fix is 1f8af07. Fresh runs at b0af923 and 1f8af07
+both completed all 70 development analyses. Protocol v2 added calibrated
+source-image mapping of the exporter's opening intervals and category-specific
+one-to-one matching. See `docs/baseline.md` for the fixed scale-free tolerances,
+per-style figures, timings and reproduction. See `resume70/`, `junction70/`,
+`v2-before-metrics/` and `v2-after-metrics/` in `outputs/resume-20261213.pftjaQ/`.
+The same four annotation errors remain. Only 6113, 3692 and 12102 changed
+scores. The 66 scorable plans now average 0.420666 wall footprint F1,
+0.223502 room F1 and 0.370659 floor IoU. Openings are very weak at both
+revisions, with 5/39 predicted doors matching 690 labels and 10/71 predicted
+windows matching 641 labels.
+
+An initial oriented-envelope calculation emitted native numeric warnings.
+Using the annotated footprint's longest convex edge gave the same aggregate
+counts. Both final metric runs passed with runtime warnings treated as errors.
+All 76 evaluator tests and 1,136 full Python tests passed with nine optional
+skips and two existing dependency warnings. Ruff and diff checks passed.
+No downloads or quarantine access. Next evaluate ink profiles for wall-internal
+window lines, require symbol evidence, check door confusion and compare on all
+development plans. The full upgrade and independent evaluation remain open.

@@ -168,3 +168,51 @@ review, openings/scale/adjacency metrics and untouched final evaluation remain
 outstanding. Next: measure cautious colored-wall recovery and report regressions.
 
 Worker runtime including startup: median 1.481 s, 95th percentile 2.548 s on the development Mac.
+
+## Development opening and room comparison, 13 December 2026
+
+The two automatic analysis runs used b0af923 and 1f8af07. Both finished all
+70 development inputs. The same four annotation errors excluded colorful/9192
+and high_quality/8488, 1429 and 230 from both score sets. These are unreviewed
+CubiCasa label comparisons. The 30 quarantined plans remain reserved.
+
+| Mean across 66 scored plans | b0af923 | 1f8af07 |
+| --- | ---: | ---: |
+| Wall footprint F1 | 0.420485 | 0.420666 |
+| Wall footprint IoU | 0.280495 | 0.280631 |
+| Wall tolerant area F1 | 0.597302 | 0.597569 |
+| Room instance F1 | 0.222753 | 0.223502 |
+| Room floor IoU | 0.369263 | 0.370659 |
+
+Protocol v2 retains the area and room metrics and adds one-to-one opening
+matching. The evaluator maps exported wall intervals into original pixels and
+uses the long edge of each annotated opening polygon to measure the span.
+It projects both endpoints onto that axis. A match requires the same class,
+interval IoU at least 0.50 and centre distance at most 0.5% of the original
+image diagonal. These comparisons lack independently verified physical scale.
+Per-image reports include matched indices, pixel errors and overlap. Rates
+pool counts by class and use null for undefined denominators. Failed analyses
+supply empty predictions. Review candidates carry no detection credit.
+
+| Style at 1f8af07 | Scored | Wall F1 | Room F1 | Floor IoU | Doors¹ | Windows¹ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| colorful | 23/24 | 0.36798 | 0.13444 | 0.20369 | 2/5/236 | 2/8/211 |
+| high_quality | 20/23 | 0.50023 | 0.27020 | 0.38959 | 2/4/203 | 5/17/173 |
+| high_quality_architectural | 23/23 | 0.40417 | 0.27195 | 0.52116 | 1/30/251 | 3/46/257 |
+
+¹ Matched / predicted / annotated, identical for both revisions. Door precision
+was 12.82% (5/39) and recall 0.72% (5/690). Window precision was 14.08% (10/71)
+and recall 1.56% (10/641). The candidate's median and nearest-rank p95 analysis
+times were 1.65 and 4.23 seconds, with peak worker RSS of 705 and 1,101 MB
+respectively. These local timings include variable machine load.
+
+To reproduce, run the development command above in each checkout with a
+separate output directory. Use protocol v2 from the current checkout to score
+each saved report. Substitute each run's output paths in this command.
+
+```sh
+.venv/bin/python tools/benchmark/evaluate_structure.py \
+  --manifest outputs/benchmark-data/cubicasa5k/manifest.json \
+  --baseline outputs/benchmark-development-baseline/report.json \
+  --output outputs/benchmark-development-v2-metrics
+```

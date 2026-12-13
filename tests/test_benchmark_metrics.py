@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from shapely.geometry import Polygon, box
+from shapely.geometry import LineString, Polygon, box
 
 from architecture_walkthrough.geometry.models import BoundingBox, FloorPlanModel, PlanROI
 from architecture_walkthrough.vision.image_preparation import preparation_metadata
@@ -35,6 +35,48 @@ def test_svg_coordinates_do_not_stretch_to_viewbox(tmp_path: Path) -> None:
     actual = metrics.load_svg(svg, 100, 100)
     assert actual["walls"][0].bounds == (10, 10, 20, 40)
     assert len(actual["rooms"]) == len(actual["outdoor_rooms"]) == 1
+
+
+def test_opening_classes_and_transforms_exclude_swing_decoration(tmp_path: Path) -> None:
+    svg = tmp_path / "openings.svg"
+    svg.write_text('''<svg><g class="Wall" transform="translate(10 20)">
+      <polygon points="0,0 80,0 80,4 0,4"/>
+      <g class="Door Swing"><polygon points="5,0 25,0 25,4 5,4"/>
+        <g><polygon points="0,0 20,20 0,20"/></g></g>
+      <g class="Window"><polygon points="0,0 4,0 4,30 0,30" transform="translate(50 0)"/></g>
+    </g><g class="Space"><polygon points="10,24 90,24 90,60 10,60"/></g></svg>''')
+    actual = metrics.load_svg(svg, 100, 100)
+    assert actual["doors"][0].equals(LineString([(15, 22), (35, 22)]))
+    assert actual["windows"][0].equals(LineString([(62, 20), (62, 50)]))
+
+
+def test_opening_matches_require_position_span_and_unique_assignment() -> None:
+    truth = [LineString([(0, 0), (10, 0)])]
+    predictions = [
+        LineString([(10, 2), (0, 2)]), LineString([(0, 0), (10, 0)]),
+        LineString([(0, 2.01), (10, 2.01)]), LineString([(5, -5), (5, 5)]),
+        LineString([(3, 0), (7, 0)]), LineString(),
+    ]
+    assert metrics.match_openings(predictions[2:], truth, 2)["matched"] == 0
+    result = metrics.match_openings(predictions, truth, 2)
+    assert result["matched"] == 1 and result["false_positive"] == 5
+    assert result["matches"][0]["center_error_px"] == 2
+    assert result["precision"] == pytest.approx(1 / 6)
+    assert metrics.match_openings([], truth, 2)["recall"] == 0
+    assert metrics.match_openings([], [], 2)["f1"] is None
+
+
+def test_opening_intervals_follow_export_coordinates_through_perspective() -> None:
+    model = projective_prediction()
+    model["walls"][0]["id"] = "main"
+    obj = {"wall_id": "main", "center": {"x": 1.9, "y": 1.5}, "width_m": 1}
+    model["doors"] = [dict(obj, start_offset_m=1, end_offset_m=2)]
+    model["windows"] = [dict(obj, offset_m=1.5), obj, dict(obj, wall_id="missing")]
+    result = metrics.prediction_geometry(model, (60, 41), (200, 120))
+    expected = LineString([independent_projective_source(1.5, 1.2), independent_projective_source(2.3, 1.8)])
+    for line in result["doors"] + result["windows"][:2]:
+        assert line.hausdorff_distance(expected) < 1e-8
+    assert result["windows"][2].is_empty
 
 
 def test_svg_inherited_transforms_and_polygon_transform(tmp_path: Path) -> None:

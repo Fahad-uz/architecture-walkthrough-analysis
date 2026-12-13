@@ -22,7 +22,8 @@ from shapely.errors import GEOSException
 from shapely.geometry import LineString, Polygon, box
 from shapely.ops import transform, unary_union
 
-from architecture_walkthrough.geometry.models import BoundingBox, PlanROI
+from architecture_walkthrough.geometry.models import BoundingBox, DoorOpening, PlanROI, WallSegment, WindowOpening
+from architecture_walkthrough.scene.wall_builder import opening_from_door, opening_from_window
 from architecture_walkthrough.vision.perspective_rectification import (
     perspective_frame,
     rectified_preparation_metadata,
@@ -31,11 +32,15 @@ from architecture_walkthrough.vision.perspective_rectification import (
 from run_baseline import checksum, load_samples, write_json
 
 PROTOCOL = {
-    "version": 1,
+    "version": 2,
     "wall_metric": "polygon area precision/recall/F1/IoU; not centreline F1",
     "wall_tolerance": "0.005 * original image diagonal, additionally reported separately",
     "room_match_min_iou": 0.5,
     "room_matching": "maximum cardinality bipartite; deterministic IoU-descending search",
+    "opening_center_tolerance": "0.005 * original image diagonal (scale-free pixels)",
+    "opening_interval_min_iou": 0.5,
+    "opening_matching": "one-to-one by class, span projected parallel to longest annotation edge",
+    "opening_aggregation": "pooled counts, undefined rates reported as null",
     "excluded_room_class": "Outdoor",
     "alignment": "SVG polygons directly in F1_scaled pixels; no viewBox rescale or registration",
     "accuracy_scope": "development agreement with unreviewed upstream annotations",
@@ -74,14 +79,18 @@ def svg_transform(text: str) -> np.ndarray:
 def load_svg(path: Path, width: int, height: int) -> dict[str, Any]:
     root = ET.parse(path).getroot()
     bounds = box(0, 0, width, height)
-    output: dict[str, Any] = {"walls": [], "rooms": [], "outdoor_rooms": [], "repaired": 0}
+    output: dict[str, Any] = {
+        "walls": [], "rooms": [], "outdoor_rooms": [], "doors": [], "windows": [], "repaired": 0,
+    }
 
     def walk(element, inherited):
         matrix = inherited @ svg_transform(element.get("transform", ""))
         classes = element.get("class", "").split()
-        category = "walls" if "Wall" in classes else "rooms" if "Space" in classes else None
+        category = next((key for tag, key in (
+            ("Wall", "walls"), ("Space", "rooms"), ("Door", "doors"), ("Window", "windows"),
+        ) if tag in classes), None)
         if category:
-            if "Outdoor" in classes:
+            if category == "rooms" and "Outdoor" in classes:
                 category = "outdoor_rooms"
             polygons = [child for child in element if child.tag.rsplit("}", 1)[-1] == "polygon"]
             if len(polygons) != 1:
@@ -101,7 +110,10 @@ def load_svg(path: Path, width: int, height: int) -> dict[str, Any]:
             polygon = polygon.intersection(bounds)
             if polygon.is_empty or polygon.area <= 0:
                 raise ValueError("Structural polygon has no area in the image")
-            output[category].append(polygon)
+            if category in ("doors", "windows"):
+                output[category].append(_opening_axis(polygon))
+            else:
+                output[category].append(polygon)
         for child in element:
             walk(child, matrix)
 
@@ -109,6 +121,44 @@ def load_svg(path: Path, width: int, height: int) -> dict[str, Any]:
     if not output["walls"] or not output["rooms"]:
         raise ValueError("SVG has no usable walls or indoor rooms")
     return output
+
+
+def _opening_axis(polygon: Polygon) -> LineString:
+    """Upstream opening polygons describe the cut in the wall, excluding swing arcs."""
+    corners = np.asarray(polygon.convex_hull.exterior.coords)
+    edges = np.diff(corners, axis=0)
+    axis = edges[np.argmax(np.linalg.norm(edges, axis=1))]
+    axis /= np.linalg.norm(axis)
+    center = np.asarray(polygon.centroid.coords[0])
+    offsets = (corners - center) @ axis
+    return LineString([center + axis * offsets.min(), center + axis * offsets.max()])
+
+
+def _opening_geometry(model: dict[str, Any], source_geometry) -> dict[str, list[LineString]]:
+    """Map the same wall intervals the exporter uses, including legacy offsets."""
+    walls = {wall["id"]: wall for wall in model["walls"] if wall.get("id")}
+    result: dict[str, list[LineString]] = {"doors": [], "windows": []}
+    for key in result:
+        for obj in model.get(key, []):
+            # Unattached predictions still count, but cannot match a wall span.
+            if obj.get("wall_id") not in walls:
+                result[key].append(LineString())
+                continue
+            wall = WallSegment.model_validate(walls[obj["wall_id"]])
+            if key == "doors":
+                opening = opening_from_door(wall, DoorOpening.model_validate(obj))
+            else:
+                opening = opening_from_window(wall, WindowOpening.model_validate(obj))
+            start = np.array([wall.start.x, wall.start.y])
+            direction = np.array([wall.end.x, wall.end.y]) - start
+            length = float(np.linalg.norm(direction))
+            if length == 0:
+                result[key].append(LineString())
+                continue
+            direction /= length
+            span = LineString([start + direction * opening.start_m, start + direction * opening.end_m])
+            result[key].append(source_geometry(span))
+    return result
 
 
 def _v3_matrix(value: Any, expected: Any) -> np.ndarray:
@@ -221,7 +271,7 @@ def _v3_prediction_geometry(model: dict[str, Any], preparation: dict[str, Any],
     for room in model["rooms"]:
         polygon = make_valid(Polygon([(p["x"], p["y"]) for p in room["points"]]))
         rooms.append(source_geometry(polygon))
-    return {"walls": walls, "rooms": rooms}
+    return {"walls": walls, "rooms": rooms, **_opening_geometry(model, source_geometry)}
 
 
 def prediction_geometry(model: dict[str, Any], analysis_size: tuple[int, int],
@@ -300,16 +350,19 @@ def prediction_geometry(model: dict[str, Any], analysis_size: tuple[int, int],
         factors = [ppm * roi["width"] / aw, 0, 0, -ppm * roi["height"] / ah,
                    roi["x"], roi["y"] + roi["height"]]
     bounds = box(0, 0, *image_size)
+    def source_geometry(geometry):
+        return affine_transform(geometry, factors).intersection(bounds)
+
     walls = []
     for wall in model["walls"]:
         endpoints = [(wall[key]["x"], wall[key]["y"]) for key in ("start", "end")]
         footprint = LineString(endpoints).buffer(wall["thickness_m"] / 2, cap_style=2)
-        walls.append(affine_transform(footprint, factors).intersection(bounds))
+        walls.append(source_geometry(footprint))
     rooms = []
     for room in model["rooms"]:
         polygon = make_valid(Polygon([(p["x"], p["y"]) for p in room["points"]]))
-        rooms.append(affine_transform(polygon, factors).intersection(bounds))
-    return {"walls": walls, "rooms": rooms}
+        rooms.append(source_geometry(polygon))
+    return {"walls": walls, "rooms": rooms, **_opening_geometry(model, source_geometry)}
 
 
 def area_scores(prediction, truth, tolerance: float = 0) -> dict[str, float]:
@@ -325,8 +378,7 @@ def area_scores(prediction, truth, tolerance: float = 0) -> dict[str, float]:
     }
 
 
-def match_rooms(predicted: list[Any], truth: list[Any], minimum: float = 0.5) -> dict[str, Any]:
-    ious = [[area_scores(p, t)["iou"] for t in truth] for p in predicted]
+def _matches(ious: list[list[float]], minimum: float) -> dict[int, int]:
     edges = [sorted((j for j, score in enumerate(row) if score >= minimum),
                     key=lambda j: (-row[j], j)) for row in ious]
     truth_to_prediction: dict[int, int] = {}
@@ -341,8 +393,14 @@ def match_rooms(predicted: list[Any], truth: list[Any], minimum: float = 0.5) ->
                 return True
         return False
 
-    for index in range(len(predicted)):
+    for index in range(len(ious)):
         augment(index, set())
+    return truth_to_prediction
+
+
+def match_rooms(predicted: list[Any], truth: list[Any], minimum: float = 0.5) -> dict[str, Any]:
+    ious = [[area_scores(p, t)["iou"] for t in truth] for p in predicted]
+    truth_to_prediction = _matches(ious, minimum)
     matched = [ious[i][j] for j, i in truth_to_prediction.items()]
     tp = len(matched)
     precision = tp / len(predicted) if predicted else 0.0
@@ -354,6 +412,38 @@ def match_rooms(predicted: list[Any], truth: list[Any], minimum: float = 0.5) ->
         "f1": 2 * precision * recall / (precision + recall) if precision + recall else 0.0,
         "matched_mean_iou": float(np.mean(matched)) if matched else None,
     }
+
+
+def _interval_iou(prediction: LineString, truth: LineString, tolerance: float) -> float:
+    if prediction.length <= 0 or prediction.centroid.distance(truth.centroid) > tolerance:
+        return 0.0
+    start, end = np.asarray(truth.coords)
+    direction = (end - start) / truth.length
+    lo, hi = sorted((np.asarray(prediction.coords) - start) @ direction)
+    overlap = max(0.0, min(hi, truth.length) - max(lo, 0.0))
+    return float(overlap / (max(hi, truth.length) - min(lo, 0.0)))
+
+
+def _opening_counts(matched: int, predicted: int, truth: int) -> dict[str, Any]:
+    return {
+        "matched": matched, "predicted": predicted, "truth": truth,
+        "false_positive": predicted - matched, "false_negative": truth - matched,
+        "precision": matched / predicted if predicted else None,
+        "recall": matched / truth if truth else None,
+        "f1": 2 * matched / (predicted + truth) if predicted + truth else None,
+    }
+
+
+def match_openings(predicted: list[LineString], truth: list[LineString], tolerance: float) -> dict[str, Any]:
+    ious = [[_interval_iou(p, t, tolerance) for t in truth] for p in predicted]
+    pairs = _matches(ious, PROTOCOL["opening_interval_min_iou"])
+    scores = _opening_counts(len(pairs), len(predicted), len(truth))
+    scores["matches"] = [
+        {"prediction": i, "annotation": j, "interval_iou": ious[i][j],
+         "center_error_px": predicted[i].centroid.distance(truth[j].centroid)}
+        for j, i in pairs.items()
+    ]
+    return scores
 
 
 def diagnostic_overlay(image_path: Path, output_path: Path, predicted, truth) -> None:
@@ -373,7 +463,16 @@ def diagnostic_overlay(image_path: Path, output_path: Path, predicted, truth) ->
 
 def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
     scored = [r for r in results if r.get("metrics")]
+    openings = {}
+    for key in ("doors", "windows"):
+        rows = [r["metrics"][key] for r in scored]
+        openings[key] = _opening_counts(
+            sum(row["matched"] for row in rows),
+            sum(row["predicted"] for row in rows),
+            sum(row["truth"] for row in rows),
+        )
     return {
+        **openings,
         "images": len(results), "scored": len(scored),
         "analysis_failures": sum(r["analysis_status"] != "completed" for r in results),
         "annotation_or_artifact_errors": sum("evaluation_error" in r for r in results),
@@ -419,7 +518,7 @@ def evaluate(manifest_path: Path, report_path: Path, output: Path) -> dict[str, 
             with Image.open(image_path) as source:
                 image_size = source.size
             truth = load_svg(annotation, *image_size)
-            predicted = {"walls": [], "rooms": []}
+            predicted = {"walls": [], "rooms": [], "doors": [], "windows": []}
             if result["status"] == "completed":
                 directory = report_path.parent / result["artifact_directory"] / "analysis"
                 model_path = directory / "floorplan.json"
@@ -436,6 +535,8 @@ def evaluate(manifest_path: Path, report_path: Path, output: Path) -> dict[str, 
                 "wall_tolerant": area_scores(wall_p, wall_t, tolerance),
                 "tolerance_pixels": tolerance,
                 "rooms": match_rooms(predicted["rooms"], truth["rooms"]),
+                "doors": match_openings(predicted["doors"], truth["doors"], tolerance),
+                "windows": match_openings(predicted["windows"], truth["windows"], tolerance),
                 "room_floor": area_scores(unary_union(predicted["rooms"]), unary_union(truth["rooms"])),
                 "gt_polygon_repairs": truth["repaired"],
                 "outdoor_rooms_excluded": len(truth["outdoor_rooms"]),
