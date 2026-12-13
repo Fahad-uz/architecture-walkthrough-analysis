@@ -1030,3 +1030,41 @@ collisions, stairs and disconnected regions with the updated backend. Continue
 the remaining brief including real photographs, materials, furnishings,
 lighting, browser performance and independently reviewed metrics. Keep all
 30 reserved plans sealed until the final protocol and split are verified.
+
+## Opening miss review and handoff, 13 December 2026
+
+The last code commit is 8d27a88 on main. Use `git log -1 -- CHECKPOINT.md`
+for the subsequent handoff commit. Development paused at 19% remaining in
+the five-hour window. GitHub main matched 8d27a88 and CI was in progress at
+handoff preparation. No new downloads, uncommitted source changes, background analyses or
+reserved data access. The only unrelated files are two untracked .DS_Store
+files. Full results, methods and limitations are in `docs/baseline.md`.
+
+Rechecked the nine unmatched additions against both classes using the frozen
+centre and span tolerances. The local diagnostic is
+`outputs/resume-20261213.pftjaQ/misses.json`. Four matched the opposite class.
+The door on 7100 matched a window. Two windows on 9902 and one on 6113
+matched doors. Three missed the centre tolerance despite span IoU above 0.75
+(10149, 918 and the second window on 7949). The first window on 7949 and
+the window on 971 missed both. These are annotation disagreements. Inspect
+the image evidence before assigning a cause.
+
+### Resume order
+
+1. Check the active five-hour meter, local and GitHub main, CI and the latest
+   checkpoint. Keep existing jobs and the 30 reserved examples intact. Use
+   the `frames70/` and `v2-frames-metrics/` reports for comparison. Verify
+   hashes before reusing them. No need to rerun the b0af923 baseline.
+2. Examine mismatched symbols and missed annotated openings on development
+   images. Test how estimated scale, wall centre offsets and thin strokes
+   affect hypotheses. Preserve the measured 6113 and 3692 improvements.
+   Avoid width-only classification and plan-specific logic.
+3. Run the latest AI-disabled backend and repeat end-to-end QA on disposable
+   jobs, including actual doorway passage, collisions, route reachability,
+   furniture clearance and stairs. The two fresh private QA jobs used
+   b0af923 on port 8001. The newer detector was checked offline against both.
+   Follow the remaining priorities in `docs/upgrade-brief.md`, including
+   photographs, editing, visual quality, performance and independent review.
+4. Continue one tested logical commit per push as Fahad-uz. Check usage
+   before major tasks and after each commit. Below 20% save, verify the
+   remote checkpoint and hand off. Keep private and restricted data local.
