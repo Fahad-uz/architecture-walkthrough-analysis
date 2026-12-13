@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import cv2
@@ -1049,6 +1049,90 @@ def _merge_collinear_bands(
     return merged
 
 
+def _band_ink_widths(band: WallBand, ink: np.ndarray) -> np.ndarray:
+    x, y, width, height = map(round, band.rect)
+    patch = ink[y:y + height, x:x + width]
+    return np.count_nonzero(patch, axis=0 if band.orientation == "h" else 1)
+
+
+def _trim_dimension_extension(
+    band: WallBand, wall: WallBand, rail: WallBand, ink: np.ndarray,
+) -> WallBand | None:
+    """Check for a substantial run becoming a single hairline past a corner."""
+    edge, tip = _band_coordinate(wall), _band_coordinate(rail)
+    start, end = _band_span(band)
+    if min(abs(start - tip), abs(end - tip)) > 2 * rail.thickness_px:
+        return None
+    if not start + band.thickness_px < edge < end - band.thickness_px:
+        return None
+    widths = _band_ink_widths(band, ink)
+    positions = np.arange(len(widths)) + start
+    outward = (positions - edge) * np.sign(tip - edge)
+    extension = widths[(outward > wall.thickness_px) & (outward < abs(tip - edge) - rail.thickness_px)]
+    interior = widths[(outward < -wall.thickness_px) & (outward > -3 * wall.thickness_px)]
+    if not len(extension) or not len(interior):
+        return None
+    if np.mean((extension > 0) & (extension <= rail.thickness_px)) < 0.85:
+        return None
+    if np.median(interior) < 2 * rail.thickness_px:
+        return None
+    if tip > edge:
+        end = edge
+    else:
+        start = edge
+    x, y, width, height = band.rect
+    coord = _band_coordinate(band)
+    if band.orientation == "h":
+        return replace(band, rect=(start, y, end - start, height), centerline=(start, coord, end, coord))
+    return replace(band, rect=(x, start, width, end - start), centerline=(coord, start, coord, end))
+
+
+def _remove_dimension_extensions(bands: list[WallBand], ink: np.ndarray) -> list[WallBand]:
+    """Remove a dimension bracket only when both end strokes narrow beyond a solid wall."""
+    basis = max(ink.shape)
+    kept = {band.id: band for band in bands}
+    for rail in bands:
+        start, end = _band_span(rail)
+        length = end - start
+        if length < 0.20 * basis or rail.thickness_px > max(4, 0.003 * basis):
+            continue
+        # A rail must carry a long, continuous stroke in the pre-dilation image.
+        stroke = _band_ink_widths(rail, ink)
+        if np.mean(stroke > 0) < 0.95 or np.median(stroke) > length / 150:
+            continue
+        coord = _band_coordinate(rail)
+        returns = [
+            band for band in kept.values()
+            if band.orientation != rail.orientation and start <= _band_coordinate(band) <= end
+            and _band_span(band)[0] <= coord <= _band_span(band)[1]
+        ]
+        if len(returns) != 2:
+            continue
+        returns.sort(key=_band_coordinate)
+        if any(
+            abs(_band_coordinate(band) - tip) > band.thickness_px
+            for band, tip in zip(returns, (start, end), strict=True)
+        ):
+            continue
+        for wall in bands:
+            if wall.orientation != rail.orientation or wall.thickness_px < 3 * rail.thickness_px:
+                continue
+            distance = abs(_band_coordinate(wall) - coord)
+            if not 2 * wall.thickness_px < distance < length / 4:
+                continue
+            lo, hi = _band_span(wall)
+            if max(abs(lo - start), abs(hi - end)) > wall.thickness_px:
+                continue
+            if np.median(_band_ink_widths(wall, ink)) < 2 * rail.thickness_px:
+                continue
+            first, second = (_trim_dimension_extension(b, wall, rail, ink) for b in returns)
+            if first and second:
+                kept[first.id], kept[second.id] = first, second
+                del kept[rail.id]
+                break
+    return list(kept.values())
+
+
 def _classify_external(bands: list[WallBand], image_shape: tuple[int, int]) -> list[WallBand]:
     if not bands:
         return []
@@ -1159,6 +1243,8 @@ def detect_wall_bands(
     )
     structural_bands.extend([*recovered_h, *recovered_v, *recovered_sides])
     bands = _merge_collinear_bands(structural_bands, coordinate_tolerance_px, gap_tolerance_px)
+    if source_ink is not None:
+        bands = _remove_dimension_extensions(bands, source_ink)
     bands = _classify_external(bands, (height, width))
     walls: list[WallSegment] = []
     for index, band in enumerate(bands):

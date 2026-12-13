@@ -175,3 +175,46 @@ def test_long_dimension_rail_with_connected_labels_stays_out_of_the_layout(tmp_p
     ink[[285, 291], :] = 0
 
     assert not _detect_attached_detail(tmp_path, mask, ink).walls
+
+
+@pytest.mark.parametrize("transpose", [False, True])
+@pytest.mark.parametrize("detail", ["dimension", "narrow_room", "partition", "missing_return"])
+def test_hairline_extensions_beyond_a_solid_wall(tmp_path, transpose, detail):
+    horizontal = np.zeros((700, 1000), np.uint8)
+    vertical = np.zeros_like(horizontal)
+    horizontal[300:320, 150:750] = 255
+    horizontal[380:384, 150:750] = 255
+    vertical[100:384, 150:170] = 255
+    vertical[100:384, 730:750] = 255
+    ink = np.zeros_like(horizontal)
+    ink[301:319, 151:749] = 255
+    ink[381:383, 151:749] = 255
+    ink[101:319, 151:169] = 255
+    ink[101:319, 731:749] = 255
+    ink[319:383, 151:153] = 255
+    if detail != "missing_return":
+        ink[319:383, 747:749] = 255
+    if detail == "narrow_room":
+        ink[319:383, 151:169] = 255
+        ink[319:383, 731:749] = 255
+    if detail == "partition":
+        vertical[310:384, 425:440] = 255
+        ink[310:384, 426:439] = 255
+    if transpose:
+        horizontal, vertical, ink = vertical.T, horizontal.T, ink.T
+    paths = [tmp_path / name for name in ("h.png", "v.png", "ink.png")]
+    for path, mask in zip(paths, (horizontal, vertical, ink), strict=True):
+        assert cv2.imwrite(str(path), mask)
+
+    result = detect_wall_bands(*paths[:2], structural_mask_path=paths[2])
+    lines = {band.centerline for band in result.bands}
+    if transpose:
+        lines = {(y1, x1, y2, x2) for x1, y1, x2, y2 in lines}
+    assert (150, 310, 750, 310) in lines
+    if detail == "dimension":
+        assert (150, 382, 750, 382) not in lines
+        assert (160, 100, 160, 310) in lines
+        assert (740, 100, 740, 310) in lines
+    else:
+        assert (150, 382, 750, 382) in lines
+        assert (160, 100, 160, 384) in lines

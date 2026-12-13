@@ -906,3 +906,28 @@ Next investigate thin dimension strokes on 6113 and inter-plan connections on
 Preserve both measured walls and narrow rooms. Then quantify opening evidence,
 check remaining navigation and visual issues and follow the upgrade brief.
 Keep the 30 reserved examples sealed.
+
+## Dimension extensions, 13 December 2026
+
+The preceding browser checkpoint is 4dc5439. A 2 px dimension stroke and two
+extension lines formed a false room against a correctly recovered wall on 6113.
+The detector now checks for a parallel solid wall, two aligned ends, continuous
+source ink and a drop in both return strokes' thickness beyond the wall. Only
+then does it remove the bracket and trim its extensions to the junctions.
+Horizontal and vertical reproductions failed before the change. Narrow rooms,
+intermediate partitions and missing extensions are covered.
+
+Only 6113 changed in the 70 cached development band comparisons. Seven
+automatic reanalyses against a separate b0af923 checkout isolated the effect
+from the previous corner fix. Wall footprint F1 on 6113 rose from 0.365512 to
+0.377421, room F1 from 0.307692 to 0.320000 and floor IoU from 0.149375 to
+0.159868. All three scores matched on the six controls, including 3692.
+Scores use unreviewed annotations. See `before-metrics/`, `rail-metrics/`,
+`paired-subset.json` and `rail-pytest.log` under the fresh verification folder.
+Python passed 1,128 tests with nine skips and two warnings. Ruff, mypy (88
+files) and diff checks passed. No downloads or reserved examples used.
+
+A full development-only baseline at b0af923 started in `resume70/` for the
+next comparison. On 3692 check the two aligned page gaps and several stair
+ends snapped past the nearest wall. Verify both independently and assess
+possible regressions before changing the doorway policy.
