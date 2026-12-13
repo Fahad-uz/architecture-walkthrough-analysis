@@ -31,6 +31,59 @@ def test_square_produces_single_face() -> None:
     assert result.faces[0].polygon.area == pytest.approx(16.0)
 
 
+@pytest.mark.parametrize("vertical", [False, True])
+def test_door_width_whitespace_between_closed_plans_stays_outside(vertical: bool) -> None:
+    walls = _square()
+    for index, wall in enumerate(_square()):
+        walls.append(_wall(f"other{index}", wall.start.x + 5, wall.start.y, wall.end.x + 5, wall.end.y))
+    if vertical:
+        walls = [_wall(w.id, w.start.y, w.start.x, w.end.y, w.end.x) for w in walls]
+
+    result = enumerate_faces(walls, unconfirmed_opening_range_m=(0.55, 1.40))
+
+    assert [face.polygon.area for face in result.faces] == [16, 16]
+    assert not result.closures
+    assert len(result.unclosed_gaps) == 2
+    assert all("topology_bridge" not in gap for gap in result.unclosed_gaps)
+
+
+def test_measured_corridor_caps_between_rooms_still_enclose_a_floor() -> None:
+    walls = [
+        _wall("bottom", 0, 0, 9, 0), _wall("top", 0, 4, 9, 4),
+        *[_wall(f"side{x}", x, 0, x, 4) for x in (0, 4, 5, 9)],
+    ]
+
+    result = enumerate_faces(walls, unconfirmed_opening_range_m=(0.55, 1.40))
+
+    assert [face.polygon.area for face in result.faces] == [16, 16, 4]
+
+
+def test_single_open_end_of_a_corridor_is_still_reviewable() -> None:
+    walls = [
+        _wall("bottom", 0, 0, 9, 0),
+        _wall("top_left", 0, 4, 4, 4), _wall("top_right", 5, 4, 9, 4),
+        *[_wall(f"side{x}", x, 0, x, 4) for x in (0, 4, 5, 9)],
+    ]
+
+    result = enumerate_faces(walls, unconfirmed_opening_range_m=(0.55, 1.40))
+
+    assert [face.polygon.area for face in result.faces] == [16, 16, 4]
+    assert result.unclosed_gaps[0]["topology_bridge"] is True
+
+
+def test_nearby_junctions_on_a_small_landing_keep_both_candidates() -> None:
+    walls = [
+        _wall("left", 4, 0, 4, 1.5), _wall("right", 5, 0, 5, 1.5),
+        _wall("a", 0, 0, 4, 0), _wall("b", 5, 0, 9, 0),
+        _wall("c", 0, 1.5, 4, 1.5), _wall("d", 5, 1.5, 9, 1.5),
+    ]
+
+    result = enumerate_faces(walls, unconfirmed_opening_range_m=(0.55, 1.40))
+
+    assert [face.polygon.area for face in result.faces] == [1.5]
+    assert len(result.closures) == 2
+
+
 def test_divider_wall_splits_into_two_faces() -> None:
     walls = [*_square(), _wall("w4", 2, 0, 2, 4)]
     result = enumerate_faces(walls)

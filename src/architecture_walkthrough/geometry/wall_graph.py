@@ -7,6 +7,7 @@ from shapely import unary_union
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import polygonize
 
+from architecture_walkthrough.geometry.constraints import is_horizontal as wall_is_horizontal
 from architecture_walkthrough.geometry.models import (
     DoorOpening,
     Point2D,
@@ -240,6 +241,41 @@ def perpendicular_endpoint_gaps(
     return candidates
 
 
+def _repeated_junction_gaps(
+    gaps: list[LineString],
+    lines: list[tuple[WallSegment, LineString]],
+) -> set[LineString]:
+    """Avoid inventing a floor by bridging the same two solid walls twice.
+
+    Aligned edges on adjacent drawings can be a door width apart. A single
+    break between junctions may still be an interior doorway. Require two
+    distinct breaks bounded by the same uninterrupted perpendicular walls.
+    """
+    def junctions(point: Point, horizontal: bool) -> list[int]:
+        return [
+            index for index, (wall, line) in enumerate(lines)
+            if wall_is_horizontal(wall) != horizontal and line.distance(point) <= GRAPH_NODING_GRID_M
+        ]
+
+    by_walls: dict[tuple[int, int], list[LineString]] = {}
+    repeated: set[LineString] = set()
+    for segment in gaps:
+        (x1, y1), (x2, y2) = segment.coords
+        horizontal = abs(x2 - x1) >= abs(y2 - y1)
+        first = junctions(Point(x1, y1), horizontal)
+        second = junctions(Point(x2, y2), horizontal)
+        for left in first:
+            for right in second:
+                group = by_walls.setdefault((left, right), [])
+                # A short pocket may be a room or a landing. Require a long
+                # strip between the drawings, at least two gap widths deep.
+                for other in group:
+                    if segment.distance(other) >= 2 * max(segment.length, other.length):
+                        repeated.update((segment, other))
+                group.append(segment)
+    return repeated
+
+
 def _opening_spans_gap(
     gap: dict[str, object],
     walls_by_id: dict[str, WallSegment],
@@ -301,7 +337,8 @@ def enumerate_faces(
     perpendicular corner gaps close topology only and remain reported.
     """
     snapped = snap_endpoints_to_walls(walls, junction_snap_m)
-    lines = [line for _, line in _wall_lines(snapped)]
+    wall_lines = _wall_lines(snapped)
+    lines = [line for _, line in wall_lines]
     if not lines:
         return FaceEnumerationResult(faces=[])
 
@@ -315,32 +352,28 @@ def enumerate_faces(
 
     closures: list[LineString] = []
     unclosed: list[dict[str, object]] = []
+    possible: list[tuple[LineString, dict[str, object]]] = []
     for gap in collinear_gaps(snapped, coord_tol):
         length_m = float(gap["length_m"])  # type: ignore[arg-type]
+        gap_line: LineString = gap["line"]  # type: ignore[assignment]
         if length_m <= junction_snap_m:
-            closures.append(gap["line"])  # type: ignore[arg-type]
+            closures.append(gap_line)
         elif length_m <= opening_closure_max_m and _opening_spans_gap(gap, walls_by_id, openings):
-            closures.append(gap["line"])  # type: ignore[arg-type]
-        elif (
-            unconfirmed_opening_range_m is not None
-            and unconfirmed_opening_range_m[0] <= length_m <= unconfirmed_opening_range_m[1]
-        ):
-            # Geometry-only bridge: preserve a closed room face when a likely
-            # doorway is drawn as a bare break, but keep it in `unclosed` so
-            # callers still surface the unresolved opening for human review.
-            closures.append(gap["line"])  # type: ignore[arg-type]
-            unclosed.append(
-                {
-                    "wall_a": gap["wall_a"],
-                    "wall_b": gap["wall_b"],
-                    "length_m": length_m,
-                    "topology_bridge": True,
-                }
-            )
+            closures.append(gap_line)
         else:
-            unclosed.append({"wall_a": gap["wall_a"], "wall_b": gap["wall_b"], "length_m": length_m})
+            finding = {"wall_a": gap["wall_a"], "wall_b": gap["wall_b"], "length_m": length_m}
+            unclosed.append(finding)
+            if unconfirmed_opening_range_m is not None and (
+                unconfirmed_opening_range_m[0] <= length_m <= unconfirmed_opening_range_m[1]
+            ):
+                possible.append((gap_line, finding))
 
     if unconfirmed_opening_range_m is not None:
+        repeated = _repeated_junction_gaps([line for line, _ in possible], wall_lines)
+        for line, finding in possible:
+            if line not in repeated:
+                closures.append(line)
+                finding["topology_bridge"] = True
         for gap in perpendicular_endpoint_gaps(
             snapped,
             unconfirmed_opening_range_m[0],

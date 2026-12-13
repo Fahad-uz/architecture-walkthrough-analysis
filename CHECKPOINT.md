@@ -931,3 +931,37 @@ A full development-only baseline at b0af923 started in `resume70/` for the
 next comparison. On 3692 check the two aligned page gaps and several stair
 ends snapped past the nearest wall. Verify both independently and assess
 possible regressions before changing the doorway policy.
+
+## Repeated false room closures, 13 December 2026
+
+The preceding dimension fix is 619690f. The 3692 page has two floor drawings.
+A genuine exterior wall recovered earlier bounded two false floors across the
+gutter. Closing every door-width break made the problem worse. Suppressing
+every break with two junctions also lost the rectified QA kitchen. A second
+trial on repeated junctions removed small rooms and reduced 7075 floor IoU
+from 0.09250 to 0.04729. Both trial variants were discarded.
+
+The final rule omits speculative closures only when two gaps span the same
+uninterrupted walls at least two gap widths apart. Findings remain reviewable.
+Explicit openings, short landings and isolated breaks have regression coverage.
+This reduces page bridges, but cannot separate storeys or establish connectivity
+between them. Potential competing junction snaps near stair lines still need
+investigation.
+
+- Fresh automatic b0af923 baseline in `resume70-metrics/` scored 66/70
+  development plans with four annotation errors and all analyses completed.
+  Mean wall footprint F1 0.420485, room F1 0.222753, floor IoU 0.369263.
+- Replaying the final rule on 70 wall sets and both fresh uploads affected
+  only 3692 and 12102. Nine automatic reanalyses in `confirmed-metrics/`
+  reproduced improvements against the dimension fix. On 3692 room F1 rose
+  from 0.424242 to 0.451613 and floor IoU from 0.692259 to 0.753923. On
+  12102 they rose from 0.518519 to 0.528302 and 0.626867 to 0.646879.
+  Wall F1 held, as did the other seven controls' room and floor scores.
+- Python passed 1,133 tests, nine skipped and two existing warnings. Ruff,
+  mypy and diff checks passed. No downloads. Temporary clean baseline worktree
+  removed after verification. The 30 reserved plans remain sealed.
+
+Next measure category-specific door/window agreement using the existing
+position and interval tolerances before improving symbol detection. Run the
+full development comparison, preserve the evidence and revisit navigation,
+visuals and real photos. All paths above are under `outputs/resume-20261213.pftjaQ/`.
