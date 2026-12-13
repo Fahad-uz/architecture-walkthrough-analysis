@@ -6,7 +6,9 @@ import cv2
 import numpy as np
 import pytest
 
+from architecture_walkthrough.config import AppConfig
 from architecture_walkthrough.pipeline import _classify_special_elements
+from architecture_walkthrough.vision.providers import WallBandGeometryProvider
 from architecture_walkthrough.vision.wall_detection import (
     WallBand,
     _components_to_bands,
@@ -99,3 +101,77 @@ def test_measured_cross_section_does_not_change_component_geometry_or_thickness(
     assert band.centerline == (48, 82.5, 603, 82.5)
     assert band.thickness_px == 9
     assert band.ink_thickness_px == 5
+
+
+def _detect_attached_detail(tmp_path, horizontal, ink, transpose=False):
+    vertical = np.zeros_like(horizontal)
+    if transpose:
+        horizontal, vertical, ink = vertical.T, horizontal.T, ink.T
+    layers = {}
+    for key, mask in (
+        ("horizontal_wall_band", horizontal),
+        ("vertical_wall_band", vertical),
+        ("dark_structural_stroke", ink),
+    ):
+        layers[key] = tmp_path / f"{key}.png"
+        assert cv2.imwrite(str(layers[key]), mask)
+    return WallBandGeometryProvider().detect(layers, None, AppConfig())
+
+
+@pytest.mark.parametrize("transpose", [False, True])
+def test_attached_details_preserve_the_measured_partition_only(tmp_path, transpose):
+    mask = np.zeros((700, 1000), dtype=np.uint8)
+    mask[285:301, 105:775] = 255
+    mask[225:285, 189:269] = 255
+    mask[299:345, 511:634] = 255
+    ink = mask.copy()
+    ink[285:301, 105:111] = 0  # Dilation extends beyond the real endpoint.
+
+    result = _detect_attached_detail(tmp_path, mask, ink, transpose)
+
+    [band] = result.bands
+    assert band.centerline == ((293, 111, 293, 775) if transpose else (111, 293, 775, 293))
+    assert band.thickness_px == 16
+    assert len(result.walls) == 1
+
+
+@pytest.mark.parametrize("case", ["opening", "parallel", "fill", "weak", "short"])
+def test_oversized_detail_needs_one_long_continuous_ink_stripe(tmp_path, case):
+    mask = np.zeros((700, 1000), dtype=np.uint8)
+    mask[285:301, 105:775] = 255
+    mask[225:285, 189:269] = 255
+    if case == "parallel":
+        mask[225:241, 105:775] = 255
+    if case == "fill":
+        mask[225:301, 105:775] = 255
+    if case == "short":
+        mask[:, 284:] = 0
+    ink = mask.copy()
+    if case == "opening":
+        ink[285:301, 420:449] = 0  # Raw gap bridged by the processed mask.
+    if case == "weak":
+        ink[289:301, 105:775] = 0
+
+    assert not _detect_attached_detail(tmp_path, mask, ink).bands
+
+
+def test_outer_detail_recovery_does_not_create_a_duplicate_wall(tmp_path):
+    mask = np.zeros((700, 1000), dtype=np.uint8)
+    mask[31:47, 105:775] = 255
+    mask[47:117, 189:269] = 255
+
+    result = _detect_attached_detail(tmp_path, mask, mask)
+
+    assert len(result.repetitive_detail_regions) == 1
+    assert len(result.walls) == 1
+
+
+def test_long_dimension_rail_with_connected_labels_stays_out_of_the_layout(tmp_path):
+    mask = np.zeros((700, 1000), dtype=np.uint8)
+    mask[285:292, 35:965] = 255
+    for x in (50, 380, 710):
+        mask[235:285, x:x+80] = 255
+    ink = mask.copy()
+    ink[[285, 291], :] = 0
+
+    assert not _detect_attached_detail(tmp_path, mask, ink).walls

@@ -132,6 +132,48 @@ def _write_overlay(
     return path
 
 
+def _measured_wall_core(
+    component: np.ndarray,
+    source_ink: np.ndarray,
+    basis: int,
+    min_thickness_px: float,
+    max_thickness_px: float,
+) -> tuple[int, int, int, int] | None:
+    """Locate a single uninterrupted wall within a wider connected shape.
+
+    Both arrays are oriented along the wall, with distance in columns. Short
+    attached linework can make the bounding box much wider than the wall.
+    Require one dominant stripe and check against ink before morphology so a
+    filled-in opening or an entire hatched area cannot supply the evidence.
+    """
+    length = component.shape[1]
+    stripes = _true_runs(component.mean(axis=1) >= 0.85, max_gap=0)
+    if len(stripes) != 1:
+        return None
+    top, bottom = stripes[0]
+    thickness = bottom - top
+    if not max(min_thickness_px, 4, basis * 0.004) <= thickness <= max_thickness_px:
+        return None
+
+    stripe = component[top:bottom]
+    raw = (source_ink[top:bottom] > 0) & stripe
+    spans = _true_runs((stripe.mean(axis=0) >= 0.80) & raw.any(axis=0), max_gap=2)
+    if not spans:
+        return None
+    start, end = max(spans, key=lambda span: span[1] - span[0])
+    if end - start < max(0.85 * length, 20 * thickness):
+        return None
+    if stripe[:, start:end].mean() < 0.95 or raw[:, start:end].mean() < 0.55:
+        return None
+    # Very thin dimension rails can cross the whole drawing and acquire
+    # thick tabs from labels. Only trust this fallback for substantial ink
+    # (at least 10 cm across a 12 m span, independent of raster resolution).
+    median_ink = float(np.median(raw[:, start:end].sum(axis=0)))
+    if end - start > 120 * median_ink:
+        return None
+    return start, top, end - start, thickness
+
+
 def _components_to_bands(
     mask: np.ndarray,
     orientation: str,
@@ -139,6 +181,9 @@ def _components_to_bands(
     min_thickness_px: float,
     max_thickness_px: float,
     prefix: str,
+    *,
+    source_ink: np.ndarray | None = None,
+    outer_edges: tuple[WallBand, ...] = (),
 ) -> list[WallBand]:
     count, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
     bands: list[WallBand] = []
@@ -148,8 +193,36 @@ def _components_to_bands(
         thickness = h if orientation == "h" else w
         if long_side < min_length_px:
             continue
-        if thickness < min_thickness_px or thickness > max_thickness_px:
+        if thickness < min_thickness_px:
             continue
+        if thickness > max_thickness_px:
+            basis = max(mask.shape)
+            if source_ink is None or long_side < basis * 0.20:
+                continue
+            # The outer-detail detector already handles these components,
+            # including their hatch exclusions and perpendicular side walls.
+            if any(
+                x <= edge.centerline[0] < x + w and y <= edge.centerline[1] < y + h
+                for edge in outer_edges
+            ):
+                continue
+            component = labels[y:y + h, x:x + w] == label
+            raw = source_ink[y:y + h, x:x + w]
+            core = _measured_wall_core(
+                component if orientation == "h" else component.T,
+                raw if orientation == "h" else raw.T,
+                basis, min_thickness_px, max_thickness_px,
+            )
+            if core is None:
+                continue
+            start, offset, long_side, thickness = core
+            if long_side < min_length_px:
+                continue
+            if orientation == "h":
+                x, y, w, h = x + start, y + offset, long_side, thickness
+            else:
+                x, y, w, h = x + offset, y + start, thickness, long_side
+            area = np.count_nonzero(labels[y:y + h, x:x + w] == label)
         fill_ratio = area / max(w * h, 1)
         if fill_ratio < 0.22:
             continue
@@ -999,19 +1072,23 @@ def detect_wall_bands(
     internal_thickness_m: float = 0.12,
     external_thickness_m: float = 0.20,
     wall_height_m: float = 3.0,
+    structural_mask_path: Path | None = None,
 ) -> WallDetectionResult:
     horizontal = cv2.imread(str(horizontal_mask_path), cv2.IMREAD_GRAYSCALE)
     vertical = cv2.imread(str(vertical_mask_path), cv2.IMREAD_GRAYSCALE)
     if horizontal is None or vertical is None:
         raise ValueError("failed to read wall-band masks")
+    source_ink = None
+    if structural_mask_path is not None:
+        source_ink = cv2.imread(str(structural_mask_path), cv2.IMREAD_GRAYSCALE)
+        if source_ink is None or source_ink.shape != horizontal.shape or source_ink.shape != vertical.shape:
+            raise ValueError("structural ink and wall bands must share the same image frame")
     height, width = horizontal.shape[:2]
     basis = max(width, height)
     min_length_px = basis * min_length_ratio
     max_thickness_px = max(min_thickness_px + 1, basis * max_thickness_ratio, 12.0)
     gap_tolerance_px = basis * merge_gap_ratio
     coordinate_tolerance_px = basis * coordinate_tolerance_ratio
-    h_bands = _components_to_bands(horizontal, "h", min_length_px, min_thickness_px, max_thickness_px, "hraw_")
-    v_bands = _components_to_bands(vertical, "v", min_length_px, min_thickness_px, max_thickness_px, "vraw_")
     recovered_h, dense_h_regions = _dense_outer_detail_components(
         horizontal,
         "h",
@@ -1023,6 +1100,14 @@ def detect_wall_bands(
         "v",
         min_length_px,
         max_thickness_px,
+    )
+    h_bands = _components_to_bands(
+        horizontal, "h", min_length_px, min_thickness_px, max_thickness_px, "hraw_",
+        source_ink=source_ink, outer_edges=tuple(recovered_h),
+    )
+    v_bands = _components_to_bands(
+        vertical, "v", min_length_px, min_thickness_px, max_thickness_px, "vraw_",
+        source_ink=source_ink, outer_edges=tuple(recovered_v),
     )
     structural_bands, rejected_detail_bands, repetitive_detail_regions = _suppress_repetitive_detail_bands(
         h_bands + v_bands,

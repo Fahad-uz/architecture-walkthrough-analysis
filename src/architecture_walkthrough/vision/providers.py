@@ -33,6 +33,7 @@ class WallBandGeometryProvider(GeometryProvider):
         return detect_wall_bands(
             layers["horizontal_wall_band"],
             layers["vertical_wall_band"],
+            structural_mask_path=layers.get("dark_structural_stroke"),
             debug_dir=debug_dir,
             min_length_ratio=config.wall_bands.min_length_ratio,
             merge_gap_ratio=config.wall_bands.merge_gap_ratio,
