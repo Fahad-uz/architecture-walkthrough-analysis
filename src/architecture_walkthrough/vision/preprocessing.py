@@ -104,6 +104,23 @@ def _colored_wall_network_mask(colored: np.ndarray) -> np.ndarray:
     return recovered
 
 
+def _structural_ink_masks(
+    image_bgr: np.ndarray,
+    dark_threshold: int,
+    max_saturation: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the structural mask and its accepted colored subset."""
+    gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+    saturation = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)[:, :, 1]
+    dark = cv2.threshold(gray, dark_threshold, 255, cv2.THRESH_BINARY_INV)[1]
+    desaturated = cv2.threshold(saturation, max_saturation, 255, cv2.THRESH_BINARY_INV)[1]
+    neutral = cv2.bitwise_and(dark, desaturated)
+    colored = cv2.bitwise_and(dark, cv2.bitwise_not(desaturated))
+    colored_wall_ink = _colored_wall_network_mask(colored)
+    structural_ink = strip_border_bars(cv2.bitwise_or(neutral, colored_wall_ink))
+    return structural_ink, cv2.bitwise_and(colored_wall_ink, structural_ink)
+
+
 def structural_ink_mask(
     image_bgr: np.ndarray,
     dark_threshold: int,
@@ -114,13 +131,7 @@ def structural_ink_mask(
     Colored fills and fixture linework remain excluded unless their component
     has the geometry of a large, sparse structural network.
     """
-    gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
-    saturation = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)[:, :, 1]
-    dark = cv2.threshold(gray, dark_threshold, 255, cv2.THRESH_BINARY_INV)[1]
-    desaturated = cv2.threshold(saturation, max_saturation, 255, cv2.THRESH_BINARY_INV)[1]
-    neutral = cv2.bitwise_and(dark, desaturated)
-    colored = cv2.bitwise_and(dark, cv2.bitwise_not(desaturated))
-    return strip_border_bars(cv2.bitwise_or(neutral, _colored_wall_network_mask(colored)))
+    return _structural_ink_masks(image_bgr, dark_threshold, max_saturation)[0]
 
 
 def preprocess_array(image: np.ndarray, debug_dir: Path, max_side: int = 1600, options: dict[str, Any] | None = None) -> PreprocessingResult:
@@ -147,8 +158,11 @@ def preprocess_array(image: np.ndarray, debug_dir: Path, max_side: int = 1600, o
     layers["adaptive_binary"] = _write_debug(debug_dir, "04_adaptive_binary.png", adaptive)
     dark_threshold = int(options.get("dark_threshold", 170))
     max_saturation = int(options.get("max_structural_saturation", 80))
-    dark_mask = structural_ink_mask(denoised, dark_threshold, max_saturation)
+    dark_mask, colored_wall_ink = _structural_ink_masks(denoised, dark_threshold, max_saturation)
     layers["dark_structural_stroke"] = _write_debug(debug_dir, "05_dark_structural_stroke.png", dark_mask)
+    layers["colored_structural_wall_ink"] = _write_debug(
+        debug_dir, "05a_colored_structural_wall_ink.png", colored_wall_ink
+    )
 
     area = resized.shape[0] * resized.shape[1]
     max_text_area = max(12, int(area * float(options.get("max_text_component_area_ratio", 0.0007))))

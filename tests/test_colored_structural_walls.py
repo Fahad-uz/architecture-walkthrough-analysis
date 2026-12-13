@@ -91,3 +91,27 @@ def test_colored_wall_evidence_reaches_roi_and_wall_bands(tmp_path: Path) -> Non
     vertical = cv2.imread(str(result.layers["vertical_wall_band"]), cv2.IMREAD_GRAYSCALE)
     assert horizontal[80, 400] == 255
     assert vertical[300, 80] == 255
+
+
+def test_preprocessing_exposes_only_accepted_colored_wall_ink(tmp_path: Path) -> None:
+    image = _canvas()
+    color = (20, 30, 180)
+    cv2.rectangle(image, (80, 80), (720, 520), color, 10)
+    cv2.line(image, (400, 80), (400, 320), color, 8)
+    cv2.rectangle(image, (390, 180), (410, 230), (255, 255, 255), -1)
+    cv2.rectangle(image, (160, 160), (300, 270), color, -1)
+    cv2.line(image, (480, 320), (600, 320), (40, 40, 40), 5)
+    cv2.rectangle(image, (0, 0), (799, 8), (40, 40, 40), -1)
+
+    result = preprocess_array(image, tmp_path)
+    color_mask = cv2.imread(str(result.layers["colored_structural_wall_ink"]), cv2.IMREAD_GRAYSCALE)
+    structural = cv2.imread(str(result.layers["dark_structural_stroke"]), cv2.IMREAD_GRAYSCALE)
+    denoised = cv2.imread(str(result.layers["denoised"]))
+
+    assert color_mask.shape == structural.shape == image.shape[:2]
+    np.testing.assert_array_equal(structural, structural_ink_mask(denoised, 170, 80))
+    assert not np.any((color_mask > 0) & (structural == 0))
+    assert color_mask[80, 400] == color_mask[300, 80] == 255
+    assert color_mask[200, 400] == color_mask[200, 200] == 0
+    assert structural[320, 540] == 255 and color_mask[320, 540] == 0
+    assert not structural[:9].any() and not color_mask[:9].any()
