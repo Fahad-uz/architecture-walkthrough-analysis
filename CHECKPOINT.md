@@ -814,12 +814,51 @@ classified any doors or windows. The latter saved without geometry edits and
 exported a 510,784-byte Blender GLB without a quality override or light bake.
 Use the job IDs in the local verification file. Leave the user's jobs untouched.
 
+## Paused at 19% five-hour allowance, 13 December 2026
+
+The user requested a stop below 20%. All project changes through `1f06820`
+are pushed to `main`. The checkpoint is a separate documentation commit.
+Use `git log -1 -- CHECKPOINT.md` for its exact hash. There are no unfinished
+source edits. Only unrelated Finder metadata was left untracked. No new
+downloads since the four npm packages above. The last two code pushes still
+had GitHub checks pending at checkpoint preparation. Check the newest main run.
+
+- `ec08ea7` changed `frontend/src/editorWarnings.ts`,
+  `frontend/src/pages/EditorPage.tsx` and `frontend/tests/editorWarnings.test.ts`.
+  Clicking a supported warning now zooms to the gap and marks its ends with
+  red rings. The editor preserves the original findings and geometry. It
+  falls back to wall focus when precise endpoints cannot be verified. On the
+  saved QA jobs it located all seven original and six rectified width-only
+  candidates. These remain unconfirmed. The saved unclosed-gap reports gave
+  14/19 and 13/18 exact markers respectively. The browser showed both rings at
+  300% zoom on the bedroom entrance without changing the saved plan. All 106
+  frontend tests, TypeScript and the build passed.
+- `1f06820` changed `src/architecture_walkthrough/geometry/wall_graph.py` and
+  `tests/test_wall_graph.py`. A perpendicular gap must extend outwards. Four
+  new regressions failed before the fix and passed afterward. On the saved
+  original and rectified walls, replaying `perpendicular_endpoint_gaps` with
+  0.55–1.40 m changed 10 candidates each to seven and eight respectively.
+  This measures candidates only. Full Python suite 1,120 passed, nine optional
+  skips and two dependency warnings. Ruff and mypy passed. See local
+  `outputs/accuracy-development-2026-12-13/corner-pytest.log`.
+- Restarted the AI-disabled local server on port 8001 and verified health.
+  The existing walkthrough predates the last corner fix. No new upload,
+  export, independent accuracy measurement or full tour regression was run
+  after that fix. Do not overwrite the saved original or previous QA results.
+
 ### Next for Codex
 
-1. Check usage and GitHub checks on main. Inspect the six ambiguous openings
-   on the rectified QA job and seven on the original. Verify how the editor
-   locates both ends of a gap. Help users review the exact location without
-   inventing doors, windows or wall spans from width alone.
+1. Check the five-hour allowance before starting. Respect the stop rule at
+   the top of this file. Inspect status, GitHub main and CI. Read the prior
+   dated section and `docs/upgrade-brief.md`. Use the two local job IDs in
+   `outputs/accuracy-development-2026-12-13/app-verification.json` as baselines.
+   Upload fresh copies with AI off. Reuse the rectification from
+   `outputs/perspective-browser-2026-12-11.ERkfGr/analysis-edit-data.json`,
+   crop (90, 80, 895, 1145) and 9.4488 m calibration. Compare warnings,
+   room boundaries, reachable rooms and stairs after 1f06820. Check save,
+   Blender export, first-person movement, reset and gap markers. Do not
+   promote width-only guesses to doors or windows. Assess actual symbol
+   evidence, then measure confirmed opening precision and recall.
 2. Investigate 6113 and 3692. Protect genuine narrow spaces, wall recovery and
    stairs. Evaluate disconnected colored lines on multi-plan pages separately.
    Compare changed outputs and controls against the saved development results.
