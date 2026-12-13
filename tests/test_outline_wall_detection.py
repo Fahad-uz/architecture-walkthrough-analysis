@@ -82,3 +82,25 @@ def test_double_line_stair_stringer_is_not_a_room_partition() -> None:
     assert regions and regions[0].is_stair_like()
     assert stringer in rejected
     assert boundary in kept and partition in kept
+
+
+@pytest.mark.parametrize("axis", ["v", "h"])
+@pytest.mark.parametrize("direction", [1, -1])
+def test_resampled_stair_end_is_grouped_without_swallowing_a_landing_wall(axis, direction):
+    # Subpixel rounding skews the first spacing estimate on a rectified page.
+    offsets = [0, 22, 45.5, 67, 91, 113, 137, 158]
+    treads = [
+        _band(f"tread_{i}", axis, 360 + direction * offset, 150, 315)
+        for i, offset in enumerate(offsets)
+    ]
+    landing = _band("landing", axis, 360 - direction * 48, 150, 315)
+    edge = _band("edge", axis, 360 + direction * 181, 150, 315, thickness=14)
+
+    kept, rejected, regions = _suppress_repetitive_detail_bands(
+        [landing, *treads, edge], (1100, 850),
+    )
+
+    assert kept == [landing, edge]
+    assert rejected == treads
+    assert len(regions) == 1 and regions[0].line_count == len(treads)
+    assert regions[0].is_stair_like()

@@ -568,6 +568,27 @@ def _longest_regular_sequence(
                 best_spacing = spacing
     if len(best) < min_count:
         return [], 0.0
+
+    # Half-pixel rounding of the first two centers can accumulate enough
+    # drift to leave an end tread as a wall. Check the adjacent observed
+    # lines against the pitch over the whole run, never across a missing step.
+    first_coord = _band_coordinate(best[0])
+    last_coord = _band_coordinate(best[-1])
+    pitch = (last_coord - first_coord) / (len(best) - 1)
+    if min_spacing_px <= pitch <= max_spacing_px:
+        end_tolerance = min(2.0, pitch * 0.15)
+        lower = max(min_spacing_px, pitch - end_tolerance)
+        upper = min(max_spacing_px, pitch + end_tolerance)
+        before = ordered.index(best[0]) - 1
+        after = ordered.index(best[-1]) + 1
+        extended = list(best)
+        if before >= 0 and lower <= first_coord - _band_coordinate(ordered[before]) <= upper:
+            extended.insert(0, ordered[before])
+        if after < len(ordered) and lower <= _band_coordinate(ordered[after]) - last_coord <= upper:
+            extended.append(ordered[after])
+        if len(extended) > len(best):
+            span = _band_coordinate(extended[-1]) - _band_coordinate(extended[0])
+            return extended, span / (len(extended) - 1)
     return best, best_spacing
 
 
