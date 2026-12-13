@@ -766,15 +766,64 @@ All four are MIT-licensed npm archives. Sizes are compressed bytes.
 | [cross-spawn 7.1.2](https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz) | 8,790 | Process launcher used by cross-env |
 | [set-cookie-parser 2.7.3](https://registry.npmjs.org/set-cookie-parser/-/set-cookie-parser-2.7.3.tgz) | 6,190 | Fetched during update, restored locked 2.7.2 |
 
-### Next work
+## Wall spans, stairs and starting view, 13 December 2026
 
-The next measured failure is a long wall attached to shorter detail strokes.
-The combined bounding box can be too wide for a wall, so the whole component
-is discarded. Test recovery of a single long, dense, uninterrupted stripe,
-rejecting weak source ink, ambiguous parallels, gaps, fills and existing outer
-hatch recoveries. Also investigate disconnected colored strokes on pages
-with several plans in a later unit. Compare
-candidate changes with the saved December 11 `after` outputs, including room
-overlap, false positives and any individual regressions. Check GitHub CI,
-start the local app with AI disabled and verify a fresh job. Keep the user's
-original project separate from all QA jobs.
+Work on `main` through b7fa3ae. Use `git log -1 -- CHECKPOINT.md` to identify
+the checkpoint itself. Only unrelated Finder metadata was untracked. No
+additional downloads since the four npm packages listed above.
+
+- 640810c recovers one dense, source-supported wall stripe in components
+  widened by attached details. See `vision/wall_detection.py`,
+  `vision/providers.py` and `tests/test_raster_detail_detection.py`. Comparing
+  the detector on the 70 cached development inputs found 14 changed results.
+  Reanalyzing these and five controls against the color fix gave the following
+  paired means. This is a deliberately selected subset, not a final evaluation.
+
+| 19 development plans | Before | After |
+| --- | ---: | ---: |
+| Wall area F1 | 0.383139 | 0.404187 |
+| Room instance F1 | 0.136468 | 0.155389 |
+| Room floor IoU | 0.273053 | 0.334490 |
+
+Wall F1 improved on 11 and held on eight. Room F1 improved on four and fell
+on 6113. Floor IoU fell on 6113 and 3692. On 6113 a dimension line appears
+to close a thin extra space beside a recovered wall. Check this separately.
+
+- 69dcd3b groups end treads using the pitch of an established stair run in
+  `vision/wall_detection.py`, with tests in `tests/test_outline_wall_detection.py`.
+  Of the 70 cached development inputs only 5016 changed. Reanalysis raised wall
+  F1 from 0.241734 to 0.243418 with room F1 unchanged at 0.133333. Python
+  reported 1,116 passes, nine optional skips and two existing warnings.
+  Ruff and mypy passed. GitHub checks passed for 640810c and 69dcd3b.
+- b7fa3ae avoids starting or resetting against a tall, wide furniture panel.
+  The first clear route segment is a fallback after explicit directions and
+  suitable visible features. See `frontend/src/navigation.ts`,
+  `frontend/src/pages/WalkthroughPage.tsx` and `frontend/tests/navigation.test.ts`.
+  All 102 frontend tests, type checking and production build passed. In the
+  browser the camera faced the doorway, the tour moved, and reset restored the
+  initial frame. No console errors were reported. GitHub checks also passed.
+
+Local evidence lives in `outputs/accuracy-development-2026-12-13/`. See
+`core-final-changes.json`, `core-final-metrics/report.json`, `stair-before.json`,
+`stair-after.json`, `stair-metrics/report.json`, `app-verification.json` and
+the test logs. With AI disabled on port 8001, fresh uploads recognized all
+eight tread lines. The original returned 22 walls and eight regions. The
+synthetically skewed, rectified and calibrated version returned 23 walls and
+nine regions, down one wall from December 11. Both require review and neither
+classified any doors or windows. The latter saved without geometry edits and
+exported a 510,784-byte Blender GLB without a quality override or light bake.
+Use the job IDs in the local verification file. Leave the user's jobs untouched.
+
+### Next for Codex
+
+1. Check usage and GitHub checks on main. Inspect the six ambiguous openings
+   on the rectified QA job and seven on the original. Verify how the editor
+   locates both ends of a gap. Help users review the exact location without
+   inventing doors, windows or wall spans from width alone.
+2. Investigate 6113 and 3692. Protect genuine narrow spaces, wall recovery and
+   stairs. Evaluate disconnected colored lines on multi-plan pages separately.
+   Compare changed outputs and controls against the saved development results.
+3. Follow `docs/upgrade-brief.md` for the remaining real-photo, connectivity,
+   opening, furnishing, lighting, performance and independent accuracy checks.
+   Preserve the 30 reserved plans for frozen evaluation. Keep private data,
+   outputs, credentials and restricted datasets out of all commits.
