@@ -58,6 +58,30 @@ test("initial camera interest ignores the rug and aims at furniture", () => {
   assert.deepEqual(interestingViewTarget({ x: 3, y: 1 }, [room], [rug, sofa], walls), sofa.center);
 });
 
+test("a broad upright panel cannot fill the initial view but remains an obstacle", () => {
+  const origin = { x: 3, y: 3 };
+  const cupboard = { category: "wardrobe", center: { x: 5, y: 3 }, width_m: 3, depth_m: 0.5, rotation_deg: -90 };
+  assert.equal(interestingViewTarget(origin, [room], [cupboard], walls), null);
+  assert.equal(isSafePlanPoint(cupboard.center, [room], [cupboard], walls), false);
+  for (const item of [{ ...cupboard, height_m: 0.8 }, { ...cupboard, width_m: 0.6 }]) {
+    assert.deepEqual(interestingViewTarget(origin, [room], [item], walls), item.center);
+  }
+});
+
+test("the opening view can follow a clear route through a doorway but not through a wall or cabinet", () => {
+  const origin = { x: 3, y: 2 };
+  const next = { x: 3, y: 5 };
+  const left = { ...walls[0], start: { x: 0, y: 4 }, end: { x: 2.5, y: 4 } };
+  const right = { ...left, start: { x: 3.5, y: 4 }, end: { x: 6, y: 4 } };
+  const solid = { ...left, end: right.end };
+  const cabinet = { category: "cabinet", center: { x: 3, y: 4 }, width_m: 1, depth_m: 0.5 };
+  assert.deepEqual(openViewTarget(origin, [room], [], [...walls, left, right], next), next);
+  for (const [items, blockers] of [[[cabinet], walls], [[], [...walls, solid]]] as const) {
+    const fallback = openViewTarget(origin, [room], [...items], [...blockers], next);
+    assert.ok(fallback && fallback.x !== origin.x);
+  }
+});
+
 test("detailed sofa metadata preserves asset height and the rug without hiding the initial camera target", () => {
   const sofa = { category: "sofa", center: { x: 3, y: 4 }, width_m: 1.5, depth_m: 0.8, height_m: 0.7 };
   const detailedSofa = { ...sofa, category: "sofa_3_seat", height_m: 1.05 };

@@ -31,10 +31,9 @@ import type {
   JobRecord,
 } from "../types";
 import useCoarsePointer from "../useCoarsePointer";
-import { CAPSULE_RADIUS, furnitureProxyHeight, insideFurniture, interestingViewTarget, isSafePlanPoint, isStructuralColliderName, isWalkableFurniture, openViewTarget, roomArea, safeRoomPoint, resolveFurniture } from "../navigation";
+import { CAPSULE_RADIUS, EYE_HEIGHT, furnitureProxyHeight, insideFurniture, interestingViewTarget, isSafePlanPoint, isStructuralColliderName, isWalkableFurniture, openViewTarget, roomArea, safeRoomPoint, resolveFurniture } from "../navigation";
 import { effectiveLighting } from "../lighting";
 
-const EYE_HEIGHT = 1.6;
 const WALK_SPEED = 1.4; // m/s
 
 
@@ -623,7 +622,8 @@ export default function WalkthroughPage() {
     const walls = plan?.walls ?? [];
     const featureTarget = interestingViewTarget(origin, rooms, furnitureObstacles, walls);
     if (featureTarget) return planToWorld(featureTarget.x, featureTarget.y, 0.8);
-    const openTarget = openViewTarget(origin, rooms, furnitureObstacles, walls);
+    const next = matchingIndex >= 0 ? waypoints[matchingIndex + 1]?.position : undefined;
+    const openTarget = openViewTarget(origin, rooms, furnitureObstacles, walls, next);
     if (openTarget) return planToWorld(openTarget.x, openTarget.y);
     for (let index = Math.max(0, matchingIndex + 1); index < waypoints.length; index += 1) {
       const target = waypoints[index].position;

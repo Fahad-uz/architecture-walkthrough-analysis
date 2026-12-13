@@ -1,6 +1,7 @@
 import type { AssetPlacement, FurniturePlacement, Point2D, RoomPolygon, WallSegment } from "./types";
 
 export const CAPSULE_RADIUS = 0.3;
+export const EYE_HEIGHT = 1.6;
 
 /** The asset list may be the detailed representation of an existing item. */
 export function resolveFurniture(furniture: FurniturePlacement[], assets: AssetPlacement[]): FurniturePlacement[] {
@@ -155,6 +156,46 @@ export function isSafePlanPoint(
   return clearance >= CAPSULE_RADIUS + 0.08;
 }
 
+function clearSightline(
+  origin: Point2D,
+  target: Point2D,
+  furniture: FurniturePlacement[],
+  walls: WallSegment[],
+  subject?: FurniturePlacement,
+): boolean {
+  const dx = target.x - origin.x;
+  const dy = target.y - origin.y;
+  const distance = Math.hypot(dx, dy);
+  if (distance < 0.25 || distance > 6) return false;
+  const sideX = (-dy / distance) * 0.18;
+  const sideY = (dx / distance) * 0.18;
+  const sampleCount = Math.max(10, Math.ceil(distance / 0.08));
+  for (let step = 1; step < sampleCount; step += 1) {
+    const amount = step / sampleCount;
+    const center = {
+      x: origin.x + dx * amount,
+      y: origin.y + dy * amount,
+    };
+    const samples = [
+      center,
+      { x: center.x + sideX, y: center.y + sideY },
+      { x: center.x - sideX, y: center.y - sideY },
+    ];
+    if (
+      samples.some((sample) => clearanceFromWalls(sample, walls) < 0.03) ||
+      furniture.some(
+        (blocker) =>
+          blocker !== subject &&
+          !isWalkableFurniture(blocker.category) &&
+          insideFurniture(center, blocker, 0.02),
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Find a useful first view direction without assuming that world -Z faces
  * into the room. Rays stop as soon as they approach a wall or furniture. */
 export function openViewTarget(
@@ -162,7 +203,11 @@ export function openViewTarget(
   rooms: RoomPolygon[],
   furniture: FurniturePlacement[],
   walls: WallSegment[],
+  next?: Point2D,
 ): Point2D | null {
+  // Waypoints can cross a room outline at an open doorway. Check actual
+  // walls and obstacles before falling back to rays within the room.
+  if (next && clearSightline(origin, next, furniture, walls)) return next;
   let best: Point2D | null = null;
   let bestReach = 0;
   const directionCount = 16;
@@ -198,37 +243,15 @@ export function interestingViewTarget(
     if (isWalkableFurniture(item.category) || !pointInPolygon(item.center, room.points)) continue;
     const distance = Math.hypot(item.center.x - origin.x, item.center.y - origin.y);
     if (distance < 0.8 || distance > 6) continue;
-    let sightlineClear = true;
-    const dx = item.center.x - origin.x;
-    const dy = item.center.y - origin.y;
-    const sideX = (-dy / distance) * 0.18;
-    const sideY = (dx / distance) * 0.18;
-    const sampleCount = Math.max(10, Math.ceil(distance / 0.08));
-    for (let step = 1; step < sampleCount; step += 1) {
-      const amount = step / sampleCount;
-      const center = {
-        x: origin.x + dx * amount,
-        y: origin.y + dy * amount,
-      };
-      const samples = [
-        center,
-        { x: center.x + sideX, y: center.y + sideY },
-        { x: center.x - sideX, y: center.y - sideY },
-      ];
-      if (
-        samples.some((sample) => clearanceFromWalls(sample, walls) < 0.03) ||
-        furniture.some(
-          (blocker) =>
-            blocker !== item &&
-            !isWalkableFurniture(blocker.category) &&
-            insideFurniture(center, blocker, 0.02),
-        )
-      ) {
-        sightlineClear = false;
-        break;
-      }
+    // A nearby cabinet can fill the frame like a blank wall. Measure its
+    // width perpendicular to the view, including rotation and custom heights.
+    if ((item.height_m ?? furnitureProxyHeight(item.category)) >= EYE_HEIGHT) {
+      const bearing = Math.atan2(item.center.y - origin.y, item.center.x - origin.x);
+      const angle = bearing - ((item.rotation_deg ?? 0) * Math.PI) / 180;
+      const span = Math.abs(Math.sin(angle)) * item.width_m + Math.abs(Math.cos(angle)) * item.depth_m;
+      if (span >= distance) continue;
     }
-    if (!sightlineClear) continue;
+    if (!clearSightline(origin, item.center, furniture, walls, item)) continue;
     const category = item.category.toLowerCase();
     const interestPenalty = /(sofa|couch|chair|table|bed)/.test(category)
       ? 0
