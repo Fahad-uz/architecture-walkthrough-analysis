@@ -1,6 +1,6 @@
 # PlanStride checkpoint
 
-Updated 18 November 2026 (Asia/Kolkata). Active after the user requested continuation.
+Updated 13 December 2026 (Asia/Kolkata). Read the last dated section first.
 Branch consolidation is complete.
 The full PlanStride upgrade is NOT complete.
 
@@ -8,9 +8,11 @@ The full PlanStride upgrade is NOT complete.
 
 Read this file and docs/upgrade-brief.md, inspect git status and remote refs,
 then resume the next unfinished step. Do not repeat completed work unnecessarily.
-Check five-hour usage before major tasks and after commits. Below 7% remaining,
-start no new work: save files, publish completed tested changes, update this file
-and stop. Never guess unavailable usage. Keep checkpoints throughout the work.
+Check five-hour usage before major tasks and after commits. Below 20% remaining,
+start no new work. Save and push all project work, update this file with exact
+next steps for another Codex session, verify the remote, and stop. Mark any
+untested work clearly and keep it out of the stable build. Never guess unavailable
+usage. Keep checkpoints throughout the work.
 Commit and push each completed logical change separately as Fahad-uz; report its
 link. Merge tested milestones into main with normal merges, never squash.
 No secrets, private plans or restricted dataset assets in Git.
@@ -608,8 +610,7 @@ f7c01bb7af734d088de0b63c792ce565 remains untouched.
 
 ## Saved and paused at user request, 18 November 2026
 
-THIS IS THE CURRENT RESUME POINT. Stop all implementation until the user says
-continue. The full upgrade and perspective integration remain incomplete.
+Historical pause superseded by the December continuation below.
 
 Published on main: 94c77ca (feat: calibrate rectified plans through analysis
 pipeline), authored Fahad-uz / fahadmanaff@gmail.com and pushed. It contains only
@@ -717,3 +718,63 @@ skewed-photo fixture, with AI disabled.
 
 Next, compare structural detection on the existing development plans. Keep
 the reserved plans out of diagnosis and tuning.
+
+## Development comparison and frontend audit, 13 December 2026
+
+The December 11 perspective work is complete. The December 13 user instruction
+sets a new stop threshold of **less than 20% remaining** in the five-hour window.
+Work is on main. Use `git log -1` for the current checkpoint commit.
+
+- fc0df21 retains the accepted colored wall pixels after border removal.
+- 6f13ca5 protects measured wall centerlines supported by those pixels from
+  the furniture color filter. Source hashes matched the existing AI-off
+  candidate analyses for all 70 development plans. We scored the saved outputs
+  with the same evaluator, annotation checksums and protocol as the baseline.
+  Six plans improved wall F1 and two improved room F1. Every other scored
+  result was identical. Four annotation errors still affect colorful/9192
+  and high_quality/8488, 1429 and 230. The 30 reserved plans remain untouched.
+- aa7c654 resolves the failed frontend runtime audit on d814ebe. The frontend
+  runtime audit, all 100 frontend tests, typecheck and production build passed.
+  Python had 1,103 passes, 9 optional skips and two existing dependency warnings.
+  Ruff and mypy passed across all 88 source files.
+
+| Mean of 66 scored development plans | d814ebe | 6f13ca5 |
+| --- | ---: | ---: |
+| Wall area F1 | 0.404386 | 0.414516 |
+| Wall area IoU | 0.268640 | 0.275796 |
+| Tolerant wall F1 | 0.576949 | 0.589774 |
+| Room instance F1 | 0.217387 | 0.220764 |
+| Room floor IoU | 0.335959 | 0.339368 |
+
+Mean wall F1 by style moved from 0.336517 to 0.360855 for colorful plans
+(23 scored), 0.488332 to 0.493771 for high_quality (20), and stayed at
+0.399259 for high_quality_architectural (23). These figures measure agreement
+with unreviewed labels. All 70 analyses completed. The local run directory
+`outputs/accuracy-development-2026-12-11.j3mvnS/` contains `before/`, `after/`,
+`before-metrics/` and diagnostics. The matching candidate metrics are in
+`outputs/accuracy-development-2026-12-13/color-metrics/report.json`.
+The Python log is beside that folder in `color-pytest.log`.
+
+### Downloads on December 13
+
+All four are MIT-licensed npm archives. Sizes are compressed bytes.
+
+| Package and source | Bytes | Use |
+| --- | ---: | --- |
+| [react-router 7.18.7](https://registry.npmjs.org/react-router/-/react-router-7.18.7.tgz) | 1,096,705 | Browser routing update |
+| [react-router-dom 7.18.7](https://registry.npmjs.org/react-router-dom/-/react-router-dom-7.18.7.tgz) | 2,383 | DOM adapter for routing |
+| [cross-spawn 7.1.2](https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz) | 8,790 | Process launcher used by cross-env |
+| [set-cookie-parser 2.7.3](https://registry.npmjs.org/set-cookie-parser/-/set-cookie-parser-2.7.3.tgz) | 6,190 | Fetched during update, restored locked 2.7.2 |
+
+### Next work
+
+The next measured failure is a long wall attached to shorter detail strokes.
+The combined bounding box can be too wide for a wall, so the whole component
+is discarded. Test recovery of a single long, dense, uninterrupted stripe,
+rejecting weak source ink, ambiguous parallels, gaps, fills and existing outer
+hatch recoveries. Also investigate disconnected colored strokes on pages
+with several plans in a later unit. Compare
+candidate changes with the saved December 11 `after` outputs, including room
+overlap, false positives and any individual regressions. Check GitHub CI,
+start the local app with AI disabled and verify a fresh job. Keep the user's
+original project separate from all QA jobs.
