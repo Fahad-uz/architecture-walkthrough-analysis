@@ -866,3 +866,43 @@ had GitHub checks pending at checkpoint preparation. Check the newest main run.
    opening, furnishing, lighting, performance and independent accuracy checks.
    Preserve the 30 reserved plans for frozen evaluation. Keep private data,
    outputs, credentials and restricted datasets out of all commits.
+
+## Fresh corner-fix verification, 13 December 2026
+
+Resumed on main at b0af923. GitHub main and the successful push workflow
+matched. The new five-hour window showed 99% remaining at startup. No new
+downloads. Evidence and job IDs are local in `outputs/resume-20261213.pftjaQ/`
+(see `*.id`, `browser-*-qa.json`, `touch-*-qa.json`, screenshots and
+`verify.py`). The earlier QA jobs remain available for comparison.
+
+Both fresh AI-off uploads matched the submitted bytes. The second reused the
+December 11 perspective parameters, crop and 9.4488 m calibration. Compared with
+the December 13 baselines, walls, rooms, special elements and camera waypoints
+matched exactly both before and after saving. Each plan still needs review.
+Neither had a confirmed door or window. Each retained eight stair treads.
+
+| Check | Original | Rectified |
+| --- | ---: | ---: |
+| Walls / regions | 22 / 8 | 23 / 9 |
+| Unclosed gap warnings before → now | 19 → 16 | 18 → 15 |
+| Gap findings showing endpoint markers | 16/16 | 14/15 |
+| Width-only findings showing markers | 7/7 | 6/6 |
+| Regions overlapping spawn's connected free space | 5/8 | 7/9 |
+| Route length within that component | 30.76 m | 41.84 m |
+
+The planner used a 0.30 m capsule radius plus 0.03 m clearance. Both routes
+avoid the stair footprint. The second barely clips one extra unnamed region
+(0.13 m of travel). Room connectivity still needs work. The 0.39 score blocked
+the original's Blender export at the 0.45 gate. Tested its lightweight preview.
+The rectified version exported a 510,784-byte Blender GLB with real-time lighting
+in 1.73 s including polling. No override. On both, Chromium with touch emulation
+showed movement with W and the guided tour, identical reset screenshots and zero
+page or HTTP errors. Approximate animation callback rates across this short
+600 × 360 SwiftShader check were 21 and 9.6 Hz. Desktop pointer lock failed in
+headless Chromium. Full-tour traversal and physical-device FPS remain unverified.
+
+Next investigate thin dimension strokes on 6113 and inter-plan connections on
+3692 using cached development masks, full reanalysis and matched controls.
+Preserve both measured walls and narrow rooms. Then quantify opening evidence,
+check remaining navigation and visual issues and follow the upgrade brief.
+Keep the 30 reserved examples sealed.
