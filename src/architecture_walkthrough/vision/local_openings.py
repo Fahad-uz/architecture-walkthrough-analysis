@@ -252,14 +252,24 @@ def _arc_coverage(
         delta += 2 * math.pi
     ts = np.linspace(0.10, 0.90, samples)
     angles = start_angle + ts * delta
-    points = center[None, :] + radius * np.stack([np.cos(angles), np.sin(angles)], axis=1)
+    radial = np.stack([np.cos(angles), np.sin(angles)], axis=1)
+    points = center[None, :] + radius * radial
     # A localized text fragment or counter corner can cover a substantial
     # fraction of one proposed arc. Support must extend around the sweep,
     # rather than being concentrated in one short patch near a hinge.
     supported_sections = sum(_coverage(mask, section) >= 0.5 for section in np.array_split(points, 4))
     if supported_sections < 3:
         return 0.0
-    return _coverage(mask, points)
+    # Dense hatching can cover every quadrant without tracing a curve. A
+    # swing stroke should stand out against the ink just inside and outside
+    # its radius. Step beyond the dilation applied to the thin-line mask.
+    clearance = max(4.0, 0.08 * radius)
+    background = (
+        _coverage(mask, points - clearance * radial)
+        + _coverage(mask, points + clearance * radial)
+    ) / 2
+    coverage = _coverage(mask, points)
+    return coverage if coverage >= background + 0.20 else 0.0
 
 
 def _framed_runs(

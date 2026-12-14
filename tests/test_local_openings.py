@@ -417,3 +417,28 @@ def test_extending_wall_start_does_not_move_an_already_confirmed_door():
 
     result = detect_local_openings(walls, _blank(), thin, PPM, HEIGHT, SETTINGS, DEFAULTS)
     assert sorted(door.center.x for door in result.doors) == pytest.approx([2.45, 5.45])
+
+
+@pytest.mark.parametrize("vertical", [False, True])
+@pytest.mark.parametrize("symbol", ["hatching", "filled_detail", "thin_arc"])
+def test_swing_arc_must_stand_out_from_surrounding_ink(vertical, symbol):
+    dark = _dark_wall_pair_with_gap()
+    thin = _blank()
+    if symbol == "thin_arc":
+        cv2.ellipse(thin, (200, 150), (45, 45), 0, 270, 360, 255, 1)
+        thin = cv2.dilate(thin, np.ones((3, 3), dtype=np.uint8))
+    elif symbol == "filled_detail":
+        thin[98:144, 195:253] = 255
+    else:
+        for x in range(194, 254, 5):
+            thin[98:144, x:x + 3] = 255
+    # A straight counter edge alone should not turn dense texture into a swing.
+    cv2.line(thin, (200, 150), (200, 105), 255, 1)
+    walls = _walls_pair()
+    if vertical:
+        dark, thin = dark.T.copy(), thin.T.copy()
+        walls = [_wall("w0", 3, 1.4, 3, 5.5), _wall("w1", 3, 6.4, 3, 9.4)]
+    result = detect_local_openings(walls, dark, thin, PPM, dark.shape[0], SETTINGS, DEFAULTS)
+    assert len(result.doors) == int(symbol == "thin_arc")
+    assert not result.windows
+    assert len(result.walls) == (1 if symbol == "thin_arc" else 2)
