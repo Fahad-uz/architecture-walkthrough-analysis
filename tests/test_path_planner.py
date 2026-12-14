@@ -221,3 +221,52 @@ def test_auto_route_skips_room_without_camera_clearance(blocked_by_furniture: bo
     assert len(waypoints) >= 2
     assert all(0.3 < waypoint.position.x < 5.7 and 0.3 < waypoint.position.y < 3.7
                for waypoint in waypoints)
+
+
+@pytest.mark.parametrize("width, passable", [(0.74, False), (0.90, True)])
+def test_door_route_respects_the_rendered_jambs(width, passable):
+    wall = WallSegment(
+        id="divider", start=Point2D(x=3, y=0), end=Point2D(x=3, y=4), thickness_m=0.20,
+    )
+    door = DoorOpening(
+        wall_id="divider", center=Point2D(x=3, y=2), width_m=width,
+        start_offset_m=2 - width / 2, end_offset_m=2 + width / 2,
+    )
+    model = FloorPlanModel(rooms=[_room()], walls=[wall], doors=[door])
+    start, goal = Point2D(x=1, y=2), Point2D(x=5, y=2)
+    if not passable:
+        # Each 6 cm frame consumes part of the opening, leaving only 62 cm.
+        with pytest.raises(ValueError, match="no collision-safe path"):
+            plan_path(model, start, goal)
+    else:
+        route = _route_line(plan_path(model, start, goal))
+        for y in (2 - width / 2, 2 + width / 2 - 0.06):
+            assert route.distance(box(2.885, y, 3.115, y + 0.06)) >= 0.329
+
+
+@pytest.mark.parametrize("horizontal", [False, True])
+@pytest.mark.parametrize("obstructed", [False, True])
+def test_narrow_clear_door_between_grid_lines(horizontal, obstructed):
+    def point(x: float, y: float) -> Point2D:
+        return Point2D(x=y, y=x) if horizontal else Point2D(x=x, y=y)
+
+    # The 0.79 m opening leaves a 1 cm band after the jambs and planner
+    # clearance. Its centre falls between the 10 cm grid lines.
+    wall = WallSegment(id="w", start=point(3, 0), end=point(3, 6), thickness_m=0.2)
+    door = DoorOpening(
+        wall_id="w", center=point(3, 2.98), width_m=0.79,
+        start_offset_m=2.585, end_offset_m=3.375,
+    )
+    model = FloorPlanModel(walls=[wall], rooms=[_room(6, 6)], doors=[door])
+    start, goal = point(1, 2.5), point(5, 3.4)
+    if obstructed:
+        model.furniture.append(FurniturePlacement(
+            category="chair", center=point(3.4, 2.98), width_m=0.45, depth_m=0.45,
+        ))
+        with pytest.raises(ValueError, match="no collision-safe path"):
+            plan_path(model, start, goal)
+    else:
+        route = plan_path(model, start, goal)
+        assert route[0] == start and route[-1] == goal
+        crossing = _route_line(route).intersection(LineString([(wall.start.x, wall.start.y), (wall.end.x, wall.end.y)]))
+        assert (crossing.x if horizontal else crossing.y) == pytest.approx(2.98, abs=0.005)

@@ -1986,12 +1986,12 @@ def rewire_to_baked(obj: bpy.types.Object, lightmap: bpy.types.Image) -> None:
 
 def run_bake() -> None:
     groups = [
-        (["Wall_"], "Walls_Joined", LIGHTMAP_PX),
+        # Keep jambs in the structural collider when baking joins the meshes.
+        (["Wall_", "DoorJamb_"], "Walls_Joined", LIGHTMAP_PX),
         (["Floor_"], "Floors_Joined", LIGHTMAP_PX),
         (["Ceiling_"], "Ceilings_Joined", max(512, LIGHTMAP_PX // 2)),
-        # Door leaves stay separate so the walkthrough can exclude them from
-        # its static collision mesh by their stable DoorLeaf_* names.
-        (["Baseboard_", "DoorJamb_", "DoorHeader_", "WindowFrame_", "WindowJamb_"], "Trim_Joined", max(512, LIGHTMAP_PX // 2)),
+        # Door leaves remain separate colliders with their DoorLeaf_* names.
+        (["Baseboard_", "DoorHeader_", "WindowFrame_", "WindowJamb_"], "Trim_Joined", max(512, LIGHTMAP_PX // 2)),
     ]
     baked_groups = []
     for prefixes, joined_name, resolution in groups:

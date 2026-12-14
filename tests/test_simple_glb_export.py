@@ -261,6 +261,11 @@ def test_simple_glb_export_uses_semantic_door_names(tmp_path: Path) -> None:
     nodes = {str(name) for name in loaded.graph.nodes_geometry}
     assert any(name.startswith("DoorLeaf_") for name in nodes)
     assert any(name.startswith("DoorHeader_") for name in nodes)
+    jambs = [name for name in nodes if name.startswith("DoorJamb_")]
+    assert len(jambs) == 2 * len(model.doors)
+    for name in jambs:
+        _, geometry = loaded.graph[name]
+        assert min(loaded.geometry[geometry].extents) == pytest.approx(0.06, abs=1e-5)
 
 
 def test_simple_glb_export_includes_supported_special_elements(tmp_path: Path) -> None:

@@ -5,6 +5,7 @@ import math
 import numpy as np
 import trimesh
 
+from architecture_walkthrough.geometry.door_frame import JAMB_DEPTH_FACTOR, JAMB_WIDTH_M, jamb_centers
 from architecture_walkthrough.geometry.models import DoorOpening, WallSegment
 from architecture_walkthrough.scene.wall_builder import point_offset_on_wall
 
@@ -20,7 +21,9 @@ def _paint(mesh: trimesh.Trimesh, color: tuple[int, int, int, int]) -> trimesh.T
     return mesh
 
 
-def door_meshes(wall: WallSegment, door: DoorOpening, color: tuple[int, int, int, int]) -> list[trimesh.Trimesh]:
+def door_meshes(
+    wall: WallSegment, door: DoorOpening, color: tuple[int, int, int, int], *, include_jambs: bool = False,
+) -> list[trimesh.Trimesh]:
     wall_length = wall.start.distance_to(wall.end)
     interval = door.interval(door.width_m)
     if interval is None:
@@ -57,4 +60,14 @@ def door_meshes(wall: WallSegment, door: DoorOpening, color: tuple[int, int, int
         extents=[width + 0.16, wall.thickness_m * 1.4, 0.08],
         transform=frame_transform,
     )
-    return [_paint(leaf, color), _paint(header, color)]
+    meshes = [_paint(leaf, color), _paint(header, color)]
+    if include_jambs:
+        for center in jamb_centers(wall, start_m, end_m):
+            transform = trimesh.transformations.rotation_matrix(angle, [0, 0, 1])
+            transform[:3, 3] = [center.x, center.y, door.height_m / 2]
+            jamb = trimesh.creation.box(
+                extents=[JAMB_WIDTH_M, wall.thickness_m * JAMB_DEPTH_FACTOR, door.height_m],
+                transform=transform,
+            )
+            meshes.append(_paint(jamb, color))
+    return meshes

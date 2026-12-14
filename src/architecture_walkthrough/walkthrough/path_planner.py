@@ -12,6 +12,7 @@ from shapely.ops import polylabel, unary_union
 from shapely.prepared import prep
 
 from architecture_walkthrough.geometry.furniture import resolve_furniture
+from architecture_walkthrough.geometry.door_frame import JAMB_DEPTH_FACTOR, JAMB_WIDTH_M, jamb_centers
 from architecture_walkthrough.geometry.models import (
     AssetPlacement,
     CameraWaypoint,
@@ -152,11 +153,11 @@ def _placement_obstacle(
     return footprint.buffer(clearance_m)
 
 
-def _door_leaf_obstacles(
+def _door_obstacles(
     model: FloorPlanModel,
     clearance_m: float,
 ) -> list[BaseGeometry]:
-    """Model procedural door leaves at the renderer's fully-open angle."""
+    """Include both jambs and the fully open leaf in the walking clearance."""
 
     walls_by_id = {wall.id: wall for wall in model.walls if wall.id}
     obstacles: list[BaseGeometry] = []
@@ -182,6 +183,12 @@ def _door_leaf_obstacles(
             wall.end.y - wall.start.y,
             wall.end.x - wall.start.x,
         )
+        for jamb in jamb_centers(wall, start_m, end_m):
+            frame = _placement_footprint(
+                jamb, JAMB_WIDTH_M, wall.thickness_m * JAMB_DEPTH_FACTOR, math.degrees(wall_angle),
+            )
+            obstacles.append(frame.buffer(clearance_m))
+
         hinge_at_start = (door.hinge_side or "start") == "start"
         hinge_offset = start_m if hinge_at_start else end_m
         leaf_direction = 1.0 if hinge_at_start else -1.0
@@ -256,7 +263,7 @@ def _build_free_space(
         wall_footprint = wall_line.buffer(thickness_m / 2, cap_style="flat")
         obstacles.append(wall_footprint.buffer(clearance_m))
 
-    obstacles.extend(_door_leaf_obstacles(model, clearance_m))
+    obstacles.extend(_door_obstacles(model, clearance_m))
     for placement in resolve_furniture(model):
         if (obstacle := _placement_obstacle(placement, clearance_m)) is not None:
             obstacles.append(obstacle)
@@ -292,6 +299,45 @@ class _RoutePlanner:
         self.max_y = math.ceil((self.nav.max_y - self.nav.min_y) / self.nav.grid_size_m)
         self._walkable_cache: dict[GridPoint, bool] = {}
         self._edge_cache: dict[tuple[GridPoint, GridPoint], bool] = {}
+
+        self._crossings: dict[GridPoint, dict[GridPoint, tuple[Point2D, Point2D]]] = {}
+        self._connect_narrow_doors(model, clearance_m)
+
+    def _connect_narrow_doors(self, model: FloorPlanModel, clearance: float) -> None:
+        """Connect the grid across usable frames narrower than a grid cell after clearance."""
+        walls = {wall.id: wall for wall in model.walls if wall.id}
+        for door in model.doors:
+            wall = walls.get(door.wall_id or "")
+            interval = door.interval(door.width_m)
+            if wall is None or interval is None:
+                continue
+            length = wall.start.distance_to(wall.end)
+            lo, hi = max(0.0, min(interval)), min(length, max(interval))
+            spare = hi - lo - 2 * (clearance + JAMB_WIDTH_M)
+            if not 0 < spare < math.sqrt(2) * self.nav.grid_size_m:
+                continue
+            ux = (wall.end.x - wall.start.x) / length
+            uy = (wall.end.y - wall.start.y) / length
+            cx = wall.start.x + ux * (lo + hi) / 2
+            cy = wall.start.y + uy * (lo + hi) / 2
+            reach = wall.thickness_m * JAMB_DEPTH_FACTOR / 2 + clearance
+            a = Point2D(x=cx - uy * reach, y=cy + ux * reach)
+            b = Point2D(x=cx + uy * reach, y=cy - ux * reach)
+            # Check the full approach against the same continuous free space
+            # as every other edge, including the open leaf and furniture.
+            if not self.segment_is_safe(a, b):
+                continue
+            left, right = self._approach_grid(a), self._approach_grid(b)
+            if left is not None and right is not None and left != right:
+                self._crossings.setdefault(left, {})[right] = (a, b)
+                self._crossings.setdefault(right, {})[left] = (b, a)
+
+    def _approach_grid(self, point: Point2D) -> GridPoint | None:
+        nearest = _to_grid(point, self.nav)
+        for cell in (nearest, *_neighbors(nearest)):
+            if self._grid_is_walkable(cell) and self.segment_is_safe(point, _from_grid(cell, self.nav)):
+                return cell
+        return None
 
     def contains(self, point: Point2D) -> bool:
         return self.prepared_free_space.covers(Point(point.x, point.y))
@@ -361,10 +407,13 @@ class _RoutePlanner:
                 continue
             if current == goal_grid:
                 break
-            for nxt in _neighbors(current):
-                if not self._grid_is_walkable(nxt) or not self._edge_is_walkable(current, nxt):
+            crossings = self._crossings.get(current, {})
+            for nxt in (*_neighbors(current), *crossings):
+                if nxt not in crossings and (
+                    not self._grid_is_walkable(nxt) or not self._edge_is_walkable(current, nxt)
+                ):
                     continue
-                new_cost = current_cost + 1
+                new_cost = current_cost + abs(current[0] - nxt[0]) + abs(current[1] - nxt[1])
                 if new_cost >= cost.get(nxt, math.inf):
                     continue
                 cost[nxt] = new_cost
@@ -379,7 +428,11 @@ class _RoutePlanner:
         while cursor is not None:
             grid_path.append(cursor)
             cursor = came_from[cursor]
-        points = [_from_grid(point, self.nav) for point in reversed(grid_path)]
+        grid_path.reverse()
+        points = [_from_grid(start_grid, self.nav)]
+        for first, second in zip(grid_path, grid_path[1:]):
+            points.extend(self._crossings.get(first, {}).get(second, ()))
+            points.append(_from_grid(second, self.nav))
 
         # Keep authored coordinates when they are already safe and can connect
         # to the discrete route without clipping a rounded obstacle corner.
@@ -399,8 +452,12 @@ class _RoutePlanner:
             if not self.segment_is_safe(safe_start, safe_goal):
                 raise ValueError("no collision-safe path found")
             return [safe_start, safe_goal]
-        points[0] = safe_start
-        points[-1] = safe_goal
+        # Retain the verified connectors until string pulling has established
+        # that authored endpoints can see past them without cutting a corner.
+        if safe_start != points[0]:
+            points.insert(0, safe_start)
+        if safe_goal != points[-1]:
+            points.append(safe_goal)
         return self._string_pull(points)
 
     def _string_pull(self, points: list[Point2D]) -> list[Point2D]:

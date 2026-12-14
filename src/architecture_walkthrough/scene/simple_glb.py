@@ -1218,14 +1218,14 @@ def export_simple_glb(
         if opening_wall_index is None:
             continue
         for part_index, mesh in enumerate(
-            door_meshes(model.walls[opening_wall_index], door, COLORS["door"])
+            door_meshes(model.walls[opening_wall_index], door, COLORS["door"], include_jambs=True)
         ):
             if part_index == 0:
                 name = f"DoorLeaf_{door_index:03d}"
             elif part_index == 1:
                 name = f"DoorHeader_{door_index:03d}"
             else:
-                name = f"DoorPart_{door_index:03d}_{part_index:02d}"
+                name = f"DoorJamb_{door_index:03d}_{part_index - 2:02d}"
             scene.add_geometry(mesh, node_name=name, geom_name=name)
 
     for window_index, window in enumerate(model.windows):

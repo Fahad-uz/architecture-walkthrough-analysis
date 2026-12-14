@@ -153,6 +153,9 @@ def test_template_keeps_scene_semantics_in_the_blender_export() -> None:
     assert "temp_override" not in source
     trim_group = next(line for line in source.splitlines() if '"Trim_Joined"' in line)
     assert '"DoorLeaf_"' not in trim_group
+    assert '"DoorJamb_"' not in trim_group
+    walls_group = next(line for line in source.splitlines() if '"Walls_Joined"' in line)
+    assert '"DoorJamb_"' in walls_group
 
 
 def test_command_includes_mode_and_exit_code() -> None:
