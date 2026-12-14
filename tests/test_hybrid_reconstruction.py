@@ -401,3 +401,26 @@ def test_rotated_furniture_footprint_stays_inside_concave_room() -> None:
     footprint = translate(footprint, item.center.x, item.center.y)
     room_shape = Polygon([(point.x, point.y) for point in room.points]).buffer(-0.08)
     assert room_shape.covers(footprint)
+
+
+@pytest.mark.parametrize("transpose", [False, True])
+@pytest.mark.parametrize("count, detail_span, expected", [(2, 2, 1), (1, 2, 1.29), (2, 8, 1.29)])
+def test_repeated_ends_stop_at_measured_through_wall(transpose, count, detail_span, expected):
+    def point(x, y):
+        return Point2D(x=y, y=x) if transpose else Point2D(x=x, y=y)
+
+    # Two short ends already meet the long wall. A nearby shorter parallel
+    # stroke must not pull both beyond it, creating a narrow false floor.
+    walls = [
+        WallSegment(id="through", start=point(1, 0), end=point(1, 8)),
+        WallSegment(id="detail", start=point(1.29, 4 - detail_span / 2), end=point(1.29, 4 + detail_span / 2)),
+        *[
+            WallSegment(id=f"arm{i}", start=point(0, y), end=point(1.06, y))
+            for i, y in enumerate([3.6, 4.2][:count])
+        ],
+    ]
+    for inputs in (walls, list(reversed(walls))):
+        result = reconstruct_walls(inputs)
+        ends = [w.end for w in result.walls if w.id and w.id.startswith("arm")]
+        assert len(ends) == count
+        assert [p.y if transpose else p.x for p in ends] == pytest.approx([expected] * count)

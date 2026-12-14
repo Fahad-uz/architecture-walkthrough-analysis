@@ -117,7 +117,52 @@ def _snap_intersections(walls: list[WallSegment], tolerance: float) -> list[Wall
                     v_end = Point2D(x=vx, y=hy)
                 updates[h_index] = updates[h_index].model_copy(update={"start": h_start, "end": h_end})
                 updates[v_index] = updates[v_index].model_copy(update={"start": v_start, "end": v_end})
+    _limit_repeated_extensions(walls, updates, tolerance)
     return updates
+
+
+def _limit_repeated_extensions(
+    measured: list[WallSegment], snapped: list[WallSegment], tolerance: float,
+) -> None:
+    """Keep repeated ends on a through wall instead of a shorter parallel detail.
+
+    Compare original spans so a previous snap cannot create new supporting
+    evidence. Isolated junctions and comparable parallel walls remain ambiguous.
+    """
+    groups: dict[tuple[int, int, str], list[int]] = {}
+    for index, (wall, moved) in enumerate(zip(measured, snapped, strict=True)):
+        horizontal = is_horizontal(wall)
+        along, across = ("x", "y") if horizontal else ("y", "x")
+        axis = getattr(wall.start, across)
+        for end, sign in (("start", -1), ("end", 1)):
+            source = getattr(getattr(wall, end), along)
+            target = getattr(getattr(moved, end), along)
+            extension = (target - source) * sign
+            if not 0 < extension <= tolerance:
+                continue
+            crossings = [
+                j for j, other in enumerate(measured)
+                if is_horizontal(other) != horizontal
+                and getattr(other.start, across) <= axis <= getattr(other.end, across)
+            ]
+            targets = [j for j in crossings if getattr(measured[j].start, along) == target]
+            if len(targets) != 1:
+                continue
+            near = min(crossings, key=lambda j: abs(getattr(measured[j].start, along) - source))
+            through = measured[near]
+            overshoot = (source - getattr(through.start, along)) * sign
+            if 0 <= overshoot <= through.thickness_m and overshoot < extension:
+                if wall_length(through) > 2 * wall_length(measured[targets[0]]):
+                    groups.setdefault((near, targets[0], end), []).append(index)
+
+    for (near, _, end), members in groups.items():
+        if len(members) < 2:
+            continue
+        through = measured[near]
+        along = "y" if is_horizontal(through) else "x"
+        for index in members:
+            point = getattr(measured[index], end).model_copy(update={along: getattr(through.start, along)})
+            snapped[index] = snapped[index].model_copy(update={end: point})
 
 
 def _assign_ids(walls: list[WallSegment]) -> list[WallSegment]:
