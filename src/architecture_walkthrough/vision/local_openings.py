@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import cv2
 import numpy as np
@@ -304,6 +304,12 @@ def _framed_runs(
             yield base[start], base[end], min(len(tracks), len(channels) + 1)
 
 
+def _swing_side(hinge: str, sign: float) -> str:
+    # Raster Y points down. The renderer measures left/right along the wall,
+    # while the arc sweeps from the hinge toward the opposite jamb.
+    return "left" if (sign < 0) == (hinge == "start") else "right"
+
+
 def _frame_swing(
     thin_mask: np.ndarray, start: np.ndarray, end: np.ndarray, half_thickness: float,
 ) -> tuple[float, str, str]:
@@ -322,9 +328,7 @@ def _frame_swing(
                     coverage = _arc_coverage(thin_mask, center, radius, inward, sign)
                     if coverage > best:
                         best, hinge = coverage, name
-                        # Pixel Y points down. Swing is relative to wall start,
-                        # whereas the arc is sampled from the chosen hinge.
-                        side = "left" if (sign < 0) == (name == "start") else "right"
+                        side = _swing_side(name, sign)
     return best, hinge, side
 
 
@@ -345,18 +349,19 @@ def _score_candidate(
 
     best_arc = 0.0
     best_hinge: str | None = None
-    best_side: str | None = None
+    best_sign = 0.0
     for hinge_name, hinge_point, into_gap in (("start", gap_start_px, direction), ("end", gap_end_px, -direction)):
-        for side_name, side_sign in (("left", 1.0), ("right", -1.0)):
+        for side_sign in (1.0, -1.0):
             coverage = _arc_coverage(thin_mask, hinge_point, gap_px, into_gap, side_sign)
             if coverage > best_arc:
-                best_arc, best_hinge, best_side = coverage, hinge_name, side_name
+                best_arc, best_hinge, best_sign = coverage, hinge_name, side_sign
 
     leaf = 0.0
-    if best_hinge is not None and best_side is not None:
+    best_side = _swing_side(best_hinge, best_sign) if best_hinge else None
+    if best_hinge is not None:
         hinge_point = gap_start_px if best_hinge == "start" else gap_end_px
         into_gap = direction if best_hinge == "start" else -direction
-        normal = np.array([-into_gap[1], into_gap[0]]) * (1.0 if best_side == "left" else -1.0)
+        normal = np.array([-into_gap[1], into_gap[0]]) * best_sign
         leaf = _coverage(thin_mask, _segment_points(hinge_point, hinge_point + normal * gap_px, 20))
 
     window_coverages: list[float] = []
@@ -654,11 +659,23 @@ def detect_local_openings(
             # they cannot justify extending a new wall carrying glazing.
             continue
         target_wall = _extend_wall_across_gap(source, gap_start, gap_end)
+        # Offsets on the existing host are relative to its old start. Moving
+        # that origin must leave previously measured jambs in world space.
+        shift = _offset_on_wall(target_wall, source.start)
+        if shift:
+            candidates = [
+                replace(c, start_offset_m=c.start_offset_m + shift, end_offset_m=c.end_offset_m + shift)
+                if c.wall_id == source.id else c
+                for c in candidates
+            ]
         working[str(target_wall.id)] = target_wall
         start_offset = _offset_on_wall(target_wall, gap_start)
         end_offset = _offset_on_wall(target_wall, gap_end)
         if end_offset < start_offset:
             start_offset, end_offset = end_offset, start_offset
+            # A gap extending the start runs opposite the final wall axis.
+            hinge = "end" if hinge == "start" else "start"
+            swing = "right" if swing == "left" else "left"
         candidates.append(
             OpeningCandidate(
                 wall_id=str(target_wall.id),

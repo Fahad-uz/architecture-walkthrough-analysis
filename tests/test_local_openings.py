@@ -362,3 +362,58 @@ def test_localized_curve_with_leaf_does_not_confirm_quarter_swing() -> None:
     assert not result.doors and not result.windows
     assert len(result.walls) == 2
     assert len(result.ambiguous) == 1
+
+
+@pytest.mark.parametrize("vertical", [False, True])
+@pytest.mark.parametrize("hinge_at_start", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_wall_gap_leaf_opens_toward_measured_arc(vertical, hinge_at_start, reverse):
+    from architecture_walkthrough.scene.door_builder import door_meshes
+
+    dark = _dark_wall_pair_with_gap()
+    thin = _blank()
+    hinge_x = 200 if hinge_at_start else 245
+    first = 270 if hinge_at_start else 180
+    cv2.ellipse(thin, (hinge_x, 150), (45, 45), 0, first, first + 90, 255, 2)
+    # Transposing the raster puts the swing on the west side of a vertical wall.
+    if vertical:
+        dark, thin = dark.T.copy(), thin.T.copy()
+        wall = _wall("host", 3, 1.4, 3, 9.4)
+    else:
+        wall = _wall("host", 1, 3, 9, 3)
+    if reverse:
+        wall = wall.model_copy(update={"start": wall.end, "end": wall.start})
+    result = detect_local_openings([wall], dark, thin, PPM, dark.shape[0], SETTINGS, DEFAULTS)
+    door, = result.doors
+    leaf, _ = door_meshes(wall, door, (255, 255, 255, 255))
+    expected = (2.55, (WIDTH - hinge_x) / PPM) if vertical else (hinge_x / PPM, 3.45)
+    assert leaf.centroid[:2] == pytest.approx(expected, abs=0.04)
+
+
+@pytest.mark.parametrize("extend_start", [False, True])
+def test_corner_door_hinge_uses_extended_wall_direction(extend_start):
+    # The endpoint gap is measured outward. The merged wall runs left to right.
+    start = 2.0 if extend_start else 6.0
+    wall = _wall("source", 2.9, 3, 6, 3)
+    boundary_x = start if extend_start else start + 0.9
+    boundary = _wall("target", boundary_x, 1, boundary_x, 5)
+    thin = _blank()
+    cv2.ellipse(thin, (round(start * PPM), 150), (45, 45), 0, 270, 360, 255, 2)
+    result = detect_local_openings([wall, boundary], _blank(), thin, PPM, HEIGHT, SETTINGS, DEFAULTS)
+    door, = result.doors
+    assert door.hinge_side == "start"
+    assert door.swing_side == "left"
+
+
+def test_extending_wall_start_does_not_move_an_already_confirmed_door():
+    walls = [
+        _wall("host", 2.9, 3, 5, 3),
+        _wall("continuation", 5.9, 3, 9, 3),
+        _wall("boundary", 2, 1, 2, 5),
+    ]
+    thin = _blank()
+    for x in (100, 250):
+        cv2.ellipse(thin, (x, 150), (45, 45), 0, 270, 360, 255, 2)
+
+    result = detect_local_openings(walls, _blank(), thin, PPM, HEIGHT, SETTINGS, DEFAULTS)
+    assert sorted(door.center.x for door in result.doors) == pytest.approx([2.45, 5.45])
