@@ -7,13 +7,11 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { Link, useParams } from "react-router-dom";
 import {
   NoToneMapping,
-  Box3,
   BoxGeometry,
   Curve,
   CurvePath,
   Euler,
   Group,
-  Line3,
   LineCurve3,
   MathUtils,
   Mesh,
@@ -31,7 +29,8 @@ import type {
   JobRecord,
 } from "../types";
 import useCoarsePointer from "../useCoarsePointer";
-import { CAPSULE_RADIUS, EYE_HEIGHT, furnitureProxyHeight, insideFurniture, interestingViewTarget, isSafePlanPoint, isStructuralColliderName, isWalkableFurniture, openViewTarget, roomArea, safeRoomPoint, resolveFurniture } from "../navigation";
+import { createCapsuleResolver } from "../capsuleCollision";
+import { EYE_HEIGHT, furnitureProxyHeight, insideFurniture, interestingViewTarget, isSafePlanPoint, isStructuralColliderName, isWalkableFurniture, openViewTarget, roomArea, safeRoomPoint, resolveFurniture } from "../navigation";
 import { effectiveLighting } from "../lighting";
 
 const WALK_SPEED = 1.4; // m/s
@@ -166,10 +165,9 @@ function Player({
   const tourJoinStalledSeconds = useRef(0);
   const temp = useMemo(
     () => ({
-      box: new Box3(),
-      segment: new Line3(),
+      previous: new Vector3(),
+      resolve: createCapsuleResolver(),
       vector: new Vector3(),
-      vector2: new Vector3(),
       up: new Vector3(0, 1, 0),
       forward: new Vector3(),
       right: new Vector3(),
@@ -226,6 +224,7 @@ function Player({
   }, [tourActive, tour]);
 
   useFrame((_, rawDelta) => {
+    temp.previous.copy(position.current);
     const delta = Math.min(rawDelta, 0.05);
     let finishTour = false;
     let orientTour = false;
@@ -294,36 +293,7 @@ function Player({
     if (collider) {
       const bvh = (collider.geometry as any).boundsTree as MeshBVH | undefined;
       if (bvh) {
-        temp.segment.start.copy(position.current);
-        temp.segment.end.copy(position.current);
-        temp.segment.start.y = position.current.y - EYE_HEIGHT + CAPSULE_RADIUS + 0.05;
-        temp.segment.end.y = position.current.y;
-        temp.box.makeEmpty();
-        temp.box.expandByPoint(temp.segment.start);
-        temp.box.expandByPoint(temp.segment.end);
-        temp.box.min.addScalar(-CAPSULE_RADIUS);
-        temp.box.max.addScalar(CAPSULE_RADIUS);
-        bvh.shapecast({
-          intersectsBounds: (box) => box.intersectsBox(temp.box),
-          intersectsTriangle: (tri) => {
-            const closestOnTri = temp.vector;
-            const closestOnSegment = temp.vector2;
-            const distance = tri.closestPointToSegment(temp.segment, closestOnTri, closestOnSegment);
-            if (distance < CAPSULE_RADIUS) {
-              const depth = CAPSULE_RADIUS - distance;
-              const direction = closestOnSegment.sub(closestOnTri);
-              direction.y = 0; // walls only; stay on the floor plane
-              if (direction.lengthSq() > 1e-10) {
-                direction.normalize();
-                temp.segment.start.addScaledVector(direction, depth);
-                temp.segment.end.addScaledVector(direction, depth);
-              }
-            }
-            return false;
-          },
-        });
-        position.current.x = temp.segment.end.x;
-        position.current.z = temp.segment.end.z;
+        temp.resolve(bvh, temp.previous, position.current);
       }
     }
     if (

@@ -101,7 +101,7 @@ test("detailed sofa metadata preserves asset height and the rug without hiding t
 });
 
 test("both baked and preview walls collide, but decorative wall caps do not", () => {
-  for (const name of ["Wall_003", "Walls_Joined", "Walls_Joined_1", "DoorLeaf_001", "WindowGlass_002", "Special_001_lift_Rear"]) {
+  for (const name of ["Wall_003", "Walls_Joined", "Walls_Joined_1", "DoorLeaf_001", "DoorJamb_001_0.17", "WindowGlass_002", "Special_001_lift_Rear"]) {
     assert.equal(isStructuralColliderName(name), true, name);
   }
   for (const name of ["Wall_Cap_003", "Ceilings_Joined", "Floor_001", "Furniture_001_sofa_Cushion"]) {

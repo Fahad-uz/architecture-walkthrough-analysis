@@ -268,7 +268,7 @@ export function isStructuralColliderName(name: string): boolean {
   return (
     (/^Wall_/i.test(name) && !/^Wall_Cap_/i.test(name)) ||
     /^Walls_Joined(?:_|$)/i.test(name) ||
-    /^DoorLeaf_/i.test(name) ||
+    /^Door(?:Leaf|Jamb)_/i.test(name) ||
     /^Window(?:Glass|_)/i.test(name) ||
     /^Special_/i.test(name)
   );
