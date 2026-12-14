@@ -12,6 +12,11 @@ from architecture_walkthrough.geometry.wall_graph import DEFAULT_JUNCTION_SNAP_M
 from architecture_walkthrough.vision.ocr import OCRText, parse_dimension_pair
 
 
+# Analysis, open-floor recovery and editor regeneration must agree on which
+# faces are rooms. Quality scoring uses a separate, more conservative cutoff.
+MIN_EXTRACTED_ROOM_AREA_M2 = 0.45
+
+
 @dataclass(frozen=True)
 class RoomExtractionResult:
     rooms: list[RoomPolygon]
@@ -145,7 +150,7 @@ def extract_rooms_from_walls(
     walls: list[WallSegment],
     labels: list[OCRText],
     pixels_per_metre: float,
-    min_area_m2: float = 0.45,
+    min_area_m2: float = MIN_EXTRACTED_ROOM_AREA_M2,
     image_height_px: int | None = None,
     doors: list[DoorOpening] | None = None,
     windows: list[WindowOpening] | None = None,
@@ -186,7 +191,7 @@ def extract_rooms_from_geometry_mask(
     pixels_per_metre: float,
     image_height_px: int,
     close_gap_px: int = 90,
-    min_area_m2: float = 0.45,
+    min_area_m2: float = MIN_EXTRACTED_ROOM_AREA_M2,
 ) -> RoomExtractionResult:
     mask = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
     if mask is None:

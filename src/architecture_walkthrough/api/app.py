@@ -40,6 +40,7 @@ from architecture_walkthrough.geometry.validation import (
     load_source_evidence,
     validate_reconstruction,
 )
+from architecture_walkthrough.geometry.room_extraction import MIN_EXTRACTED_ROOM_AREA_M2
 from architecture_walkthrough.geometry.wall_graph import enumerate_faces, match_faces_to_rooms
 from architecture_walkthrough.pipeline import analyze_image, build_model, prepare_walkthrough_floorplan
 from architecture_walkthrough.scene.simple_glb import export_simple_glb
@@ -1405,6 +1406,7 @@ def _apply_correction_revision(
         model.walls,
         model.doors,
         model.windows,
+        min_room_area_m2=MIN_EXTRACTED_ROOM_AREA_M2,
         unconfirmed_opening_range_m=(0.55, 1.40),
     )
     if preserve_explicit_rooms:
@@ -1919,6 +1921,7 @@ def create_app() -> FastAPI:
             model.walls,
             model.doors,
             model.windows,
+            min_room_area_m2=MIN_EXTRACTED_ROOM_AREA_M2,
             unconfirmed_opening_range_m=(0.55, 1.40),
         )
         gap_issues = [_unclosed_gap_issue(gap) for gap in face_result.unclosed_gaps]

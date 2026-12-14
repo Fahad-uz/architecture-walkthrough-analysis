@@ -21,7 +21,7 @@ from architecture_walkthrough.geometry.models import (
     WallSegment,
     WindowOpening,
 )
-from architecture_walkthrough.geometry.room_extraction import _label_point, _to_room_polygon
+from architecture_walkthrough.geometry.room_extraction import MIN_EXTRACTED_ROOM_AREA_M2, _label_point, _to_room_polygon
 from architecture_walkthrough.geometry.wall_graph import (
     DEFAULT_JUNCTION_SNAP_M,
     GRAPH_NODING_GRID_M,
@@ -105,7 +105,7 @@ def recover_open_labeled_floors(
     topology = enumerate_faces(
         walls, doors, windows,
         junction_snap_m=junction_snap_m,
-        min_room_area_m2=0.45,
+        min_room_area_m2=MIN_EXTRACTED_ROOM_AREA_M2,
         unconfirmed_opening_range_m=(0.55, 1.40),
     )
     occupied = unary_union(existing)

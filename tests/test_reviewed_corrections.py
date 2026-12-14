@@ -410,3 +410,28 @@ def test_saves_recompute_stair_voids_without_removing_manual_voids(
     corrected = FloorPlanModel.load_json(job_dir / "floorplan.corrected.json")
     assert corrected.metadata["ceiling_void_room_ids"] == ["living"]
     assert corrected.metadata["ceiling_void_inferences"] == []
+
+
+@pytest.mark.parametrize("width, expected", [(0.44, 0), (0.45, 1), (0.65, 1), (0.80, 1)])
+def test_saving_analyzed_small_room_uses_same_area_cutoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, width: float, expected: int
+) -> None:
+    from architecture_walkthrough.geometry.room_extraction import extract_rooms_from_walls
+
+    points = [Point2D(x=x, y=y) for x, y in [(0, 0), (width, 0), (width, 1), (0, 1)]]
+    walls = [
+        WallSegment(id=f"w{i}", start=point, end=points[(i + 1) % len(points)])
+        for i, point in enumerate(points)
+    ]
+    rooms = extract_rooms_from_walls(walls, [], pixels_per_metre=100).rooms
+    assert len(rooms) == expected
+    model = FloorPlanModel(walls=walls, rooms=rooms, pixels_per_metre=100)
+    job_id, job_dir = _save_reviewed_job(tmp_path, monkeypatch, model, first_save=True)
+    with TestClient(create_app()) as client:
+        for _ in range(2):
+            response = client.post(f"/jobs/{job_id}/corrections", json=model.model_dump(mode="json"))
+            assert response.status_code == 200, response.text
+            model = FloorPlanModel.load_json(job_dir / "floorplan.corrected.json")
+            assert [(r.id, r.face_id) for r in model.rooms] == [(r.id, r.face_id) for r in rooms]
+            for room in model.rooms:
+                assert Polygon([(p.x, p.y) for p in room.points]).area == pytest.approx(width)
