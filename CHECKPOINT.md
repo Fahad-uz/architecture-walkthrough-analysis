@@ -1081,3 +1081,137 @@ Use `git log -1 -- CODEX_HANDOVER.md` for the handover commit.
 Next inspect the nine unmatched opening additions and missed architectural
 symbols, then test the updated backend with disposable walkthrough jobs.
 Keep the 30 reserved examples sealed. The 20% stop rule remains in force.
+
+## Opening and walkthrough verification, 14 December 2026
+
+Resumed from ff2dd22 on main. The 300-minute meter showed 99% remaining at
+startup. GitHub main, identity and CI checked. Verified the frames70 baseline,
+protocol v2 evaluator, manifest, 90 source hashes, development input hashes,
+saved models and available annotation hashes before comparison. No downloads,
+model calls, paid services or reserved inputs. Keep the 30 reserved plans
+sealed. All evidence below is local under `outputs/resume-20261214.CxkG28/`.
+
+**Source diagnosis.** See study.py, study.log and hosts.json. On 250 missed
+architectural doors, 160 annotated spans mapped outside the configured door
+width range at estimated scale. Of those 250, 130 had a parallel wall covering
+at least the central 80% within centre tolerance, 23 more had a nearby end and
+97 lacked either. Only 48 had both a spanning host and in-range width.
+Use these as diagnostics on unreviewed labels. The nine prior disagreements
+include transverse offsets of 13.6 px on 10149 and 14.6 px on the second
+7949 window. The 918 interval was short and shifted 22.3 px along the wall.
+971 spanned part of a much longer label. The first 7949 prediction lacked
+a nearby match. Repeated tracks on 9902 and 6113 had no detected swing and
+overlapped door labels. Do not infer a door from those widths.
+
+- 5059b15 fixes the raster swing direction, reversed corner hinges and the
+  origin of existing door intervals when a wall is extended. Seven failing
+  examples now pass. Cached replay changed door data on 13 plans, with no
+  match or route loss.
+- e2e6309 shares the 0.45 m² room minimum between analysis and correction,
+  retaining the separate quality scoring cutoff. Previously saving an unedited
+  model lost five small rooms on 9045 and four on 4575. Two consecutive saves
+  preserved every room ID and polygon on both and on a separate scaled control.
+- 146e0f4 checks that quarter arcs stand out from adjacent ink. The full
+  AI-off development run contrast70 completed 70/70 with four unchanged
+  annotation errors (colorful/9192 and high_quality/8488, 1429, 230).
+  See contrast70-metrics/report.json and compare.log. The 66 scored plans
+  averaged 0.420709 wall F1, 0.225402 room F1 and 0.374800 floor IoU.
+  Door matches held at 10/690 with 15 predictions instead of 45. Windows
+  matched 29/641 with 101 predictions instead of 28/641 with 97. On 7100
+  the newly matched window replaced an apparent door. Wall F1 fell on 1644
+  and 2050 and floor IoU on 14352. Three routes changed, none lost.
+- 850dcff adds DoorJamb meshes to browser collisions. The capsule now checks
+  opposing contacts again before accepting a step. Three movement tests
+  reproduced squeezing through a narrow doorway before the fix. Frontend
+  tests (111), type checking and production build passed.
+- 7bd3dac limits repeated wall extensions past a measured through wall to a
+  shorter parallel detail. A blanket nearest-snap trial regressed many plans
+  and was discarded. Across 70 cached wall sets only 3692 and 12177 changed
+  relative to 146e0f4. Fresh snaps10 reanalysis against contrast70 improved
+  3692 wall F1 0.580616 → 0.583509, room F1 0.451613 → 0.466667 and floor
+  IoU 0.753923 → 0.776108. Wall F1 on 12177 rose 0.395532 → 0.395828.
+  Eight controls held. See snaps/, snaps10-metrics/ and compare_subset.py.
+- 2feb024 includes the two 6 cm jambs in the preview, baked wall group
+  and planner. A continuous clearance check through narrow frames connects
+  the 10 cm grid when its lines miss a usable opening. All 1,181 Python
+  tests passed with nine optional skips and two dependency warnings. Ruff
+  and mypy (89 files) passed. On the two-bedroom test fixture native Blender
+  produced a 5,093,484-byte real-time GLB in 0.70 s and a 4,899,584-byte
+  draft bake in 45.73 s. Peak child RSS for the bake was 930,447,360 bytes.
+  Inspected GLB headers and nodes. See bake.py and bake.log. No final bake.
+
+**Browser QA.** The passage/initial run exposed room loss and clipping.
+The live/verify run used 146e0f4 with the 850dcff frontend and fresh
+jobs on port 8002. The earlier port 8001 and user jobs were left alone.
+The private original and synthetic rectification matched the prior saved
+geometry and warnings. Both retained eight stair treads and zero confirmed
+openings. Width markers appeared on 7/7 and 6/6 findings and gap markers
+on 16/16 and 14/15. Spawn components overlapped 5/8 and 7/9 regions. The
+original at 0.39 used preview only. Rectified exported 510,784 bytes in
+1.515 s, real-time Blender without override. Both tours (30.76 and 41.84 m)
+finished with zero endpoint error, W movement and reset passed and Chromium
+reported no page or HTTP errors. Headless SwiftShader touch emulation at
+420 × 260 measured roughly 47 and 25 animation callbacks/s on these tours.
+These figures do not measure physical-device FPS. See live/verify/*.id,
+*-stats.json, *-export.json and *-measured-tour.json. Keep all job data local.
+
+Fresh passage/jambs jobs tested the code published at 2feb024. Chromium
+measured the full tours with the camera untouched. Separate door and wall probes
+changed only the starting camera in the browser response. 9045 and 4575 saved
+21 and 17 rooms without floor loss. Blender exports took 1.874 and 1.499 s
+including polling (499,072 and 472,284 bytes, no override). Both automatic
+routes remained just 0.75 m inside a single region. Door 0 on each now blocked
+the 0.60 m player, with about 0.497 and 0.449 m clear between jambs.
+A *separate hypothetical manual scale* on 9045 changed the reconstruction.
+All three manual passage probes then passed, the guided route crossed the first
+door without intrusion and reached the endpoint after 5.61 m. Solid wall
+clearance was about 0.30 m. See passage/jambs/summary.json. No claim of
+automatic all-room connectivity. The port 8003 test server was shut down.
+
+**Window evidence.** The first trial applied the profile to every gap. It
+removed 25 unmatched windows but changed wall joins, introduced an unmatched
+door, and cut room F1 on 14352 from 0.250 to 0.087. Discarded that approach.
+See glaze16-metrics/ and glaze-diff.log. The narrower check applies only to
+internal gaps on existing hosts. It looks for a clear channel between ink
+tracks in the undilated raster, or an isolated strong external track. Width
+alone cannot confirm a window. Four tests failed on the previous code.
+
+fd77303 is the last application commit. Replaying 70 cached development
+inputs with current.py against contrast70 found five changed window sets.
+Fresh automatic reanalysis of those five and eight controls matched 10/193
+window labels with 30 predictions versus 45 previously. Doors stayed at 5/8
+predictions matched against 166 labels. This is a selected subset. Only
+3692 and 12177 changed wall scores, as in snaps10. A route changed on 9045.
+See internal.log, confirmed13/, confirmed13-metrics/ and confirm-diff.log.
+Both private variants matched their prior walls, rooms, openings, stairs,
+routes and warnings offline. Tests passed (54 local opening cases, 1,187
+full Python passes, nine skips, two existing warnings). Ruff, mypy (89 files)
+and diff checks passed. See internal-private.log and internal-tests.log.
+
+The isolated AI-disabled server on 127.0.0.1:8002 was refreshed to fd77303
+and health checked. Its job root is live/verify/jobs. Existing GLBs predate
+the last changes. Never overwrite these jobs or the user's original. No
+new downloads. Only the two unrelated .DS_Store files remain untracked.
+
+### Next session
+
+1. Check the five-hour meter first. Read CODEX_HANDOVER.md and this newest
+   section, verify main and CI including the checkpoint commit, and preserve
+   all existing jobs. Check the local process before using port 8002.
+2. Run one new development-only analysis of all 70 at fd77303 with protocol v2
+   per docs/baseline.md. Compare against contrast70 and the original frames70.
+   Verify source and report hashes against their recorded revisions. Report
+   per-style changes, routes and regressions, including four annotation errors.
+   Do not repeat the older baselines or use any reserved plan.
+3. Prioritize recall and scale. Diagnose inaccurate plan-extent scale on
+   multi-drawing sheets and distinguish missing host walls from missing
+   symbols. Keep width-only gaps unconfirmed. Revisit 14352 before changing
+   wall joins. Check 4575 live after the window reduction. Use fresh isolated
+   jobs for final walkthrough checks. Verify physical-device performance,
+   desktop pointer lock, stair and furniture contacts, real-camera calibration,
+   lighting and final baking. The single-source evaluation needs independent
+   review and verified building/source separation. Continue docs/upgrade-brief.md.
+
+At checkpoint preparation the five-hour allowance was 20%. All seven code
+commits were pushed individually as Fahad-uz. CI for fd77303 was running.
+Use git log -1 -- CHECKPOINT.md for the subsequent documentation commit.
