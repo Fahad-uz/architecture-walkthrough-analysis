@@ -1,6 +1,6 @@
 # PlanStride checkpoint
 
-Updated 13 December 2026 (Asia/Kolkata). Read the last dated section first.
+Updated 14 December 2026 (Asia/Kolkata). Read the last dated section first.
 Branch consolidation is complete.
 The full PlanStride upgrade is NOT complete.
 
@@ -1068,3 +1068,16 @@ the image evidence before assigning a cause.
 4. Continue one tested logical commit per push as Fahad-uz. Check usage
    before major tasks and after each commit. Below 20% save, verify the
    remote checkpoint and hand off. Keep private and restricted data local.
+
+## Handover review, 14 December 2026
+
+Start with [CODEX_HANDOVER.md](CODEX_HANDOVER.md). The review covered main
+through 95f0256, including all six commits since b0af923. All three GitHub
+checks passed on 95f0256. The saved development report matched the scoring
+report and all 90 source hashes matched the checkout. No application changes,
+new downloads or new evaluation runs. Only unrelated Finder files untracked.
+Use `git log -1 -- CODEX_HANDOVER.md` for the handover commit.
+
+Next inspect the nine unmatched opening additions and missed architectural
+symbols, then test the updated backend with disposable walkthrough jobs.
+Keep the 30 reserved examples sealed. The 20% stop rule remains in force.
