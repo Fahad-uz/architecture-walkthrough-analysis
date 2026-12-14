@@ -442,3 +442,26 @@ def test_swing_arc_must_stand_out_from_surrounding_ink(vertical, symbol):
     assert len(result.doors) == int(symbol == "thin_arc")
     assert not result.windows
     assert len(result.walls) == (1 if symbol == "thin_arc" else 2)
+
+
+@pytest.mark.parametrize("external", [False, True])
+@pytest.mark.parametrize("symbol", ["solid_band", "hatching", "glazing"])
+def test_internal_gap_requires_separated_glazing_strokes_even_after_dilation(external, symbol):
+    thin = _blank()
+    if symbol == "solid_band":
+        thin[146:155, 200:246] = 255
+    elif symbol == "hatching":
+        for column in range(200, 246, 6):
+            thin[143:158, column:column + 3] = 255
+    else:
+        thin[147:154:3, 200:246] = 255
+    walls = [_wall("host", 1, 3, 9, 3).model_copy(update={"external": external})]
+    image = cv2.cvtColor(255 - thin, cv2.COLOR_GRAY2BGR)
+    dilated = cv2.dilate(thin, np.ones((3, 3), dtype=np.uint8))
+    result = detect_local_openings(
+        walls, _dark_wall_pair_with_gap(), dilated, PPM, HEIGHT, SETTINGS, DEFAULTS, color_image=image,
+    )
+    assert len(result.windows) == int(symbol == "glazing")
+    assert not result.doors
+    assert result.walls == walls
+    assert len(result.ambiguous) == int(symbol != "glazing")

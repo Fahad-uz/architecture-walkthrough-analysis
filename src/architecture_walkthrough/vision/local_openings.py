@@ -342,6 +342,30 @@ def _frame_swing(
     return best, hinge, side
 
 
+def _has_glazing_tracks(
+    thin_mask: np.ndarray, source: np.ndarray | None, start: np.ndarray, end: np.ndarray,
+    half_thickness: float, settings: OpeningDetectionSettings, external: bool,
+) -> bool:
+    """Measure separate ink tracks before mask dilation can join them."""
+    direction = (end - start) / np.linalg.norm(end - start)
+    normal = np.array([-direction[1], direction[0]])
+    radius = max(4, round(1.5 * half_thickness))
+    offsets = np.arange(-radius, radius + 1)
+    base = _segment_points(start, end, 48)[3:-3]
+    points = (base + offsets[:, None, None] * normal).astype(np.float32)
+    if source is None:
+        ink = cv2.remap(thin_mask, points[:, :, 0], points[:, :, 1], cv2.INTER_NEAREST) > 0
+    else:
+        pixels = cv2.remap(source, points[:, :, 0], points[:, :, 1], cv2.INTER_NEAREST, borderValue=(255, 255, 255))
+        ink = pixels.min(axis=2) <= 200
+    profile = ink.mean(axis=1)
+    tracks = _true_runs(profile >= max(0.60, settings.window_line_coverage_threshold), max_gap=0)
+    if len(tracks) >= 2 and profile[tracks[0][1]:tracks[-1][0]].min() <= 0.25:
+        return True
+    # A single external glazing line needs clear space around it.
+    return bool(external and profile.max() >= 0.80 and np.median(profile) <= 0.20)
+
+
 def _score_candidate(
     thin_mask: np.ndarray,
     gap_start_px: np.ndarray,
@@ -734,6 +758,12 @@ def detect_local_openings(
                 settings,
                 external_wall=wall.external,
             )
+            # Inside a continuous host, dilated hatching or one thick stroke
+            # can hit all three samples. Verify distinct tracks on the raster.
+            if kind == "window" and not _has_glazing_tracks(
+                thin_mask, color_image, gap_start_px, gap_end_px, half_thickness_px, settings, wall.external,
+            ):
+                kind, confidence, evidence = "ambiguous", 0.35, ("wall_gap",)
             candidates.append(
                 OpeningCandidate(
                     wall_id=str(wall.id),
