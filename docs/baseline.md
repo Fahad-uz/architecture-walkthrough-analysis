@@ -237,3 +237,32 @@ Pooled door precision reached 22.22%, recall 1.45% and F1 0.02721.
 Window precision reached 28.87%, recall 4.37% and F1 0.07588. These results
 fall well short of the opening target. Performance is particularly poor on
 architectural drawings. No manually corrected plans entered these figures.
+
+## Full development comparison through fd77303, 30 December 2026
+
+All three AI-off runs used the same 70 development drawings, annotations
+and protocol v2. All analyses completed. The same four annotation errors
+excluded colorful/9192 and high_quality/8488, 1429 and 230. The table gives
+mean area and room scores, then matched / predicted openings. Labels remain
+unreviewed. The 30 reserved examples were excluded.
+
+| Style | Revision | Wall F1 | Room F1 | Floor IoU | Doors | Windows |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Colorful (23) | 8d27a88 | .367977 | .134442 | .203694 | 6/10 | 7/14 |
+| | 146e0f4 | .368197 | .134442 | .203694 | 6/7 | 8/15 |
+| | fd77303 | .368197 | .134442 | .203694 | 6/7 | 8/14 |
+| High quality (20) | 8d27a88 | .500227 | .270205 | .389589 | 3/5 | 14/27 |
+| | 146e0f4 | .499836 | .270205 | .389610 | 3/3 | 14/27 |
+| | fd77303 | .499981 | .270957 | .390719 | 3/3 | 14/25 |
+| Architectural (23) | 8d27a88 | .404172 | .271951 | .521163 | 1/30 | 7/56 |
+| | 146e0f4 | .404415 | .277403 | .533028 | 1/5 | 7/59 |
+| | fd77303 | .404428 | .277403 | .533028 | 1/5 | 7/47 |
+| Overall (66) | fd77303 | .420758 | .225630 | .375136 | 10/15 | 29/86 |
+
+At fd77303 door precision was 66.67% and recall 1.45% (10/690).
+Window precision was 33.72% and recall 4.52% (29/641). Relative to 146e0f4,
+15 unmatched window predictions were removed. Routes changed on 9045,
+6684 and 5501. No routes were lost. Wall F1 improved on 3692 and 12177.
+Room F1 and floor IoU improved on 3692. Compared with 8d27a88, wall F1
+still declined on 1644 and 2050 and floor IoU on 14352. Six routes changed
+with none lost. Route presence alone cannot establish full room access.

@@ -1,6 +1,6 @@
 # PlanStride checkpoint
 
-Updated 14 December 2026 (Asia/Kolkata). Read the last dated section first.
+Updated 30 December 2026 (Asia/Kolkata). Read the last dated section first.
 Branch consolidation is complete.
 The full PlanStride upgrade is NOT complete.
 
@@ -1215,3 +1215,15 @@ new downloads. Only the two unrelated .DS_Store files remain untracked.
 At checkpoint preparation the five-hour allowance was 20%. All seven code
 commits were pushed individually as Fahad-uz. CI for fd77303 was running.
 Use git log -1 -- CHECKPOINT.md for the subsequent documentation commit.
+
+## Development baseline verified, 30 December 2026
+
+Resumed at b793eb0 on main with all three CI jobs green. The code matches
+fd77303. See docs/baseline.md for the 70-plan comparison and regressions.
+The new AI-off outputs are under `outputs/structural-review.GgH8oC/` in
+current70/ and current70-metrics/. See verify.py, frames.log and contrast.log.
+Verified source hashes against 8d27a88, 146e0f4 and fd77303, plus report,
+manifest, evaluator, image, model and available annotation hashes. All 70
+completed, 66 scored. No held-out access, downloads or user job edits.
+Next check offset door swings, then the scale fallback on separated drawings.
+Do not rerun the verified baselines.
