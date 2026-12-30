@@ -465,3 +465,48 @@ def test_internal_gap_requires_separated_glazing_strokes_even_after_dilation(ext
     assert not result.doors
     assert result.walls == walls
     assert len(result.ambiguous) == int(symbol != "glazing")
+
+
+@pytest.mark.parametrize("vertical", [False, True])
+@pytest.mark.parametrize("hinge_at_start", [False, True])
+def test_door_swing_drawn_at_jamb_face_with_inset_leaf(vertical, hinge_at_start):
+    dark = _dark_wall_pair_with_gap()
+    thin = _blank()
+    x, first = (200, 270) if hinge_at_start else (245, 180)
+    # Half of a 0.24 m wall at 50 px/m is six pixels. The arc starts
+    # at the inside face, and the leaf stops short of the far jamb.
+    cv2.ellipse(thin, (x, 144), (42, 42), 0, first, first + 90, 255, 2)
+    walls = _walls_pair()
+    for wall in walls:
+        wall.thickness_m = 0.24
+    if vertical:
+        dark, thin = dark.T.copy(), thin.T.copy()
+        for wall in walls:
+            for point in (wall.start, wall.end):
+                point.x, point.y = 3, WIDTH / PPM - point.x
+
+    result = detect_local_openings(walls, dark, thin, PPM, dark.shape[0], SETTINGS, DEFAULTS)
+    door, = result.doors
+    assert door.width_m == pytest.approx(0.9)
+    assert door.hinge_side == ("start" if hinge_at_start != vertical else "end")
+    assert door.swing_side == "left"
+    assert "swing_arc" in door.evidence_source
+
+
+@pytest.mark.parametrize("max_width", [0.75, 1.4])
+def test_face_search_rejects_oversized_gap_or_short_offset_curve(max_width):
+    thin = _blank()
+    cv2.ellipse(thin, (200, 146), (41, 41), 0, 270, 360 if max_width < 0.9 else 318, 255, 2)
+    settings = SETTINGS.model_copy(update={"max_door_width_m": max_width})
+    result = detect_local_openings(_walls_pair(), _dark_wall_pair_with_gap(), thin, PPM, HEIGHT, settings, DEFAULTS)
+    assert not result.doors
+    assert len(result.walls) == 2
+
+
+def test_offset_swing_cannot_extend_a_wall_to_an_unconfirmed_corner():
+    walls = [_wall("source", 1, 3, 4, 3), _wall("boundary", 4.9, 1, 4.9, 5)]
+    thin = _blank()
+    cv2.ellipse(thin, (200, 146), (41, 41), 0, 270, 360, 255, 2)
+    result = detect_local_openings(walls, _blank(), thin, PPM, HEIGHT, SETTINGS, DEFAULTS)
+    assert not result.doors
+    assert result.walls == sorted(walls, key=lambda w: str(w.id))

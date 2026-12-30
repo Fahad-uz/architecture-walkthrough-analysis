@@ -373,6 +373,8 @@ def _score_candidate(
     half_thickness_px: float,
     settings: OpeningDetectionSettings,
     external_wall: bool = False,
+    *,
+    bounded_gap_ppm: float | None = None,
 ) -> tuple[str, float, tuple[str, ...], str | None, str | None]:
     """Score door/window evidence for a gap given in pixel coordinates."""
     gap_vector = gap_end_px - gap_start_px
@@ -429,6 +431,15 @@ def _score_candidate(
         # the second coincides with (and is removed as) the bold wall face.
         evidence.append("external_glazing_line")
         return "window", min(0.82, 0.48 + supported_tracks[0] * 0.28), tuple(evidence), None, None
+    # Some symbols pivot at the face of a jamb and leave clearance at
+    # the far end. Searching several radii increases accidental matches,
+    # so require a nearly complete, isolated sweep in a door-sized gap.
+    # Only try this with two measured jambs. An inferred perpendicular
+    # extension has no second jamb and can mistake nearby fixtures for arcs.
+    if bounded_gap_ppm and settings.min_door_width_m <= gap_px / bounded_gap_ppm <= settings.max_door_width_m:
+        arc, hinge, side = _frame_swing(thin_mask, gap_start_px, gap_end_px, half_thickness_px)
+        if arc >= max(0.90, settings.arc_coverage_threshold):
+            return "door", 0.90, ("wall_gap", "face_swing_arc"), hinge, side
     return "ambiguous", 0.35, tuple(evidence), None, None
 
 
@@ -586,6 +597,7 @@ def detect_local_openings(
             gap_end_px,
             half_thickness_px,
             settings,
+            bounded_gap_ppm=ppm,
             external_wall=wall_a.external or wall_b.external,
         )
         if kind == "ambiguous":
@@ -756,6 +768,7 @@ def detect_local_openings(
                 gap_end_px,
                 half_thickness_px,
                 settings,
+                bounded_gap_ppm=ppm,
                 external_wall=wall.external,
             )
             # Inside a continuous host, dilated hatching or one thick stroke
