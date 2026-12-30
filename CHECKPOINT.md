@@ -1227,3 +1227,50 @@ manifest, evaluator, image, model and available annotation hashes. All 70
 completed, 66 scored. No held-out access, downloads or user job edits.
 Next check offset door swings, then the scale fallback on separated drawings.
 Do not rerun the verified baselines.
+
+## Door swing recovery and scale handoff, 30 December 2026
+
+Work on main through 1a02870, after the e5e81f2 benchmark report. This
+checkpoint is a separate commit. Use `git log -1 -- CHECKPOINT.md` for its
+hash. At checkpoint preparation the five-hour meter read 20%. All completed
+source work is pushed. No new downloads, reserved examples or private job
+edits. Only two unrelated Finder files are untracked.
+
+- Changed src/architecture_walkthrough/vision/local_openings.py and
+  tests/test_local_openings.py. Four tests demonstrated missed arcs pivoting
+  at wall faces. The final fallback requires two measured jambs, door-sized
+  width and at least 90% isolated quarter-arc support. It leaves already
+  classified openings alone. A trial on perpendicular extensions recovered
+  one more match but altered a room on 2050. That variant was discarded.
+- Under outputs/structural-review.GgH8oC/ see finaldoors.log (replay on 70
+  cached development inputs), final11/ and final11-metrics/ (fresh run of
+  all eight trial changes and three controls) and final-door-tests.log.
+  In the 11 cases, door matches rose from 4/6 predictions to 11/14 against
+  93 labels. One new prediction on 2558 missed. No window changes or lost
+  routes. On 869 wall F1 rose .604897 to .611276 and floor IoU slipped
+  .441237 to .441162. 2050 stayed unchanged. These are selected comparisons.
+  Local checks passed with 61 opening tests, 1,194 Python passes, nine skips,
+  two existing warnings, Ruff, mypy on 89 files and diff checks.
+- GitHub run 52704289902 failed the GLB tools audit on semver
+  GHSA-rfgr-cjwv-66j6. Inspect newer runs including 52704543066. This
+  dependency issue remains open. No local application restart or live
+  walkthrough verification of the new swing detector yet.
+
+### Resume order
+
+1. Check current allowance, git status, remote main and newest CI. Address
+   the semver lockfile advisory in its own tested commit. Check runtime
+   audit and GLB optimization. Preserve unrelated local files and user jobs.
+2. Investigate scale on sheets with two drawings. Only a local exploratory
+   probe exists (scale.py, scale_func.txt and probe.py in the folder above).
+   It uses the older contrast70 wall projections. Recheck against current70.
+   The 12 m sheet fallback may underestimate physical door widths. Candidate
+   splits on 4575, 918, 14352, 6113 and 8249 need verification against actual
+   ink. Do not assume every blank strip separates drawings. Test rotations,
+   sparse details, narrow rooms, spanning walls, manual calibration and
+   higher-priority dimension sources. Keep assumed scale low confidence.
+3. Compare with current70 using protocol v2 and a fresh development-only
+   candidate run. Recheck 2558, 869, 2050, 3692 and route regressions.
+   Test fresh live jobs on 4575 and 9045 including doorway passage and
+   collisions. Follow CODEX_HANDOVER.md and docs/upgrade-brief.md for the
+   remaining work. Never tune on the 30 reserved examples.
